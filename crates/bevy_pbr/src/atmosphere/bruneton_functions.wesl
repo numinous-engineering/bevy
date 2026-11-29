@@ -56,7 +56,7 @@
 import package::atmosphere::{
     types::Atmosphere,
     bindings::atmosphere,
-    functions::{get_local_r, sample_transmittance_lut},
+    functions::{get_local_r, sample_optical_depth_lut},
 };
 
 // Bruneton's paper calls the surface and exosphere "bottom radius" and "top radius".
@@ -147,14 +147,11 @@ fn sample_transmittance_lut_segment(r: f32, mu: f32, t: f32) -> vec3<f32> {
     let r_t = get_local_r(r, mu, t);
     let mu_t = clamp((r * mu + t) / r_t, -1.0, 1.0);
 
+    var depth: vec3<f32>;
     if ray_intersects_ground(r, mu) {
-        return min(
-            sample_transmittance_lut(r_t, -mu_t) / sample_transmittance_lut(r, -mu),
-            vec3(1.0)
-        );
+        depth = sample_optical_depth_lut(r_t, -mu_t) - sample_optical_depth_lut(r, -mu);
     } else {
-        return min(
-            sample_transmittance_lut(r, mu) / sample_transmittance_lut(r_t, mu_t), vec3(1.0)
-        );
+        depth = sample_optical_depth_lut(r, mu) - sample_optical_depth_lut(r_t, mu_t);
     }
+    return exp(-max(depth, vec3(0.0)));
 }

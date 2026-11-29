@@ -20,9 +20,9 @@ fn main(@builtin(global_invocation_id) idx: vec3<u32>) {
 
     // compute the optical depth from view height r to the top atmosphere boundary
     let optical_depth = ray_optical_depth(r_mu.x, r_mu.y, settings.transmittance_lut_samples);
-    let transmittance = exp(-optical_depth);
-
-    textureStore(transmittance_lut_out, idx.xy, vec4(transmittance, 1.0));
+    // A grazing ray in thick air can transmit less than the smallest f16. Store
+    // optical depth so short segments can still difference two such rays.
+    textureStore(transmittance_lut_out, idx.xy, vec4(min(optical_depth, vec3(65504.0)), 1.0));
 }
 
 /// Compute the optical depth of the atmosphere from the ground to the top atmosphere boundary
