@@ -617,17 +617,26 @@ impl PrepassPipeline {
 
         // The fragment shader is only used when the normal prepass or motion vectors prepass
         // is enabled, the material uses alpha cutoff values and doesn't rely on the standard
-        // prepass shader, or we are emulating unclipped depth in the fragment shader.
+        // prepass shader, we are emulating unclipped depth in the fragment shader, or
+        // visibility-range dithering needs to discard fragments.
+        let depth_only_opaque = is_depth_only_opaque_prepass(mesh_key)
+            && !emulate_unclipped_depth
+            && !material_properties.prepass_reads_material();
         let fragment_required = !targets.is_empty()
             || emulate_unclipped_depth
+            || mesh_key.contains(MeshPipelineKey::VISIBILITY_RANGE_DITHER)
             || (mesh_key.contains(MeshPipelineKey::MAY_DISCARD)
                 && material_properties
                     .get_shader(PrepassFragmentShader)
                     .is_some());
 
         let fragment = fragment_required.then(|| {
-            // Use the fragment shader from the material
-            let frag_shader_handle = if mesh_key.contains(MeshPipelineKey::DEFERRED_PREPASS) {
+            // Use the fragment shader from the material, except for depth-only opaque prepasses
+            // where the material bind group is replaced by an empty layout (e.g. when the fragment
+            // shader only runs for visibility-range dithering).
+            let frag_shader_handle = if depth_only_opaque {
+                self.default_prepass_shader.clone()
+            } else if mesh_key.contains(MeshPipelineKey::DEFERRED_PREPASS) {
                 match material_properties.get_shader(DeferredFragmentShader) {
                     Some(frag_shader_handle) => frag_shader_handle,
                     None => self.default_prepass_shader.clone(),

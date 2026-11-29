@@ -152,5 +152,8 @@ fn fragment(
 @else
 @fragment
 fn fragment(in: prepass_io::VertexOutput) {
+@if(!MESHLET_MESH_MATERIAL_PASS && VISIBILITY_RANGE_DITHER)
+    pbr_functions::visibility_range_dither(in.position, in.visibility_range_dither);
+
     pbr_prepass_functions::prepass_sample_color_and_alpha_discard(in);
 }
