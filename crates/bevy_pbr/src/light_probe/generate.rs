@@ -762,9 +762,9 @@ fn create_placeholder_storage_view(render_device: &RenderDevice) -> TextureView 
 
 #[derive(PartialEq)]
 pub(crate) struct FilterRevision {
-    capture: u64,
-    outputs_and_noise: [TextureId; 3],
-    pipelines: [ComputePipelineId; 5],
+    source: (u64, TextureId, [ComputePipelineId; 3]),
+    radiance: (TextureId, ComputePipelineId),
+    irradiance: (TextureId, ComputePipelineId),
 }
 
 fn filter_environment_maps(
@@ -811,21 +811,36 @@ fn filter_environment_maps(
 
     for (entity, bind_groups, env_map_light, mut probe) in &mut query {
         let [source, _, diffuse, specular, noise] = bind_groups.textures;
-        let revision = probe.as_ref().map(|p| FilterRevision {
-            capture: p.generation,
-            outputs_and_noise: [diffuse, specular, noise],
-            pipelines: [
-                copy_pipeline.id(),
-                downsample_first_pipeline.id(),
-                downsample_second_pipeline.id(),
-                radiance_pipeline.id(),
-                irradiance_pipeline.id(),
-            ],
-        });
-        if let Some(p) = &probe
-            && (p.generation == 0 || source != p.output || p.filtered == revision)
-        {
-            continue;
+        let mut radiance = true;
+        let mut irradiance = true;
+        if let Some(p) = probe.as_deref_mut() {
+            if p.generation == 0 || source != p.output {
+                continue;
+            }
+            let revision = FilterRevision {
+                source: (
+                    p.generation,
+                    noise,
+                    [
+                        copy_pipeline.id(),
+                        downsample_first_pipeline.id(),
+                        downsample_second_pipeline.id(),
+                    ],
+                ),
+                radiance: (specular, radiance_pipeline.id()),
+                irradiance: (diffuse, irradiance_pipeline.id()),
+            };
+            if let Some(previous) = &p.filtered
+                && previous.source == revision.source
+            {
+                radiance = previous.radiance != revision.radiance;
+                irradiance = previous.irradiance != revision.irradiance;
+                if !radiance && !irradiance {
+                    continue;
+                }
+            }
+            // All pipelines and bindings are ready; the passes below are recorded together.
+            p.filtered = Some(revision);
         }
 
         // Copy base mip using compute shader with pre-built bind group
@@ -896,7 +911,7 @@ fn filter_environment_maps(
             pass_span.end(&mut compute_pass);
         }
         // Radiance convolution pass
-        {
+        if radiance {
             let mut compute_pass =
                 ctx.command_encoder()
                     .begin_compute_pass(&ComputePassDescriptor {
@@ -927,7 +942,7 @@ fn filter_environment_maps(
 
         // Irradiance convolution pass
         // Generate the diffuse environment map
-        {
+        if irradiance {
             let mut compute_pass =
                 ctx.command_encoder()
                     .begin_compute_pass(&ComputePassDescriptor {
@@ -945,10 +960,7 @@ fn filter_environment_maps(
 
             irr_span.end(&mut compute_pass);
         }
-        tracing::trace!(?entity, "filtered radiance and irradiance");
-        if let Some(p) = probe.as_deref_mut() {
-            p.filtered = revision;
-        }
+        tracing::trace!(?entity, radiance, irradiance, "filtered environment map");
     }
 }
 
