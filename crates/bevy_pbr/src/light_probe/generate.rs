@@ -33,11 +33,12 @@ use bevy_render::{
     render_resource::{
         binding_types::*, AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor,
         BindGroupLayoutEntries, CachedComputePipelineId, ComputePassDescriptor,
-        ComputePipelineDescriptor, DownlevelFlags, Extent3d, FilterMode, MipmapFilterMode,
-        PipelineCache, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages, ShaderType,
-        SpecializedComputePipelines, StorageTextureAccess, Texture, TextureAspect,
-        TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-        TextureView, TextureViewDescriptor, TextureViewDimension, UniformBuffer,
+        ComputePipelineDescriptor, ComputePipelineId, DownlevelFlags, Extent3d, FilterMode,
+        MipmapFilterMode, PipelineCache, Sampler, SamplerBindingType, SamplerDescriptor,
+        ShaderStages, ShaderType, SpecializedComputePipelines, StorageTextureAccess, Texture,
+        TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureId,
+        TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
+        UniformBuffer,
     },
     renderer::{RenderAdapter, RenderContext, RenderDevice, RenderQueue},
     sync_component::{SyncComponent, SyncComponentPlugin},
@@ -65,7 +66,7 @@ use bevy_shader::ShaderDefVal;
 use core::cmp::min;
 use tracing::info;
 
-use crate::Bluenoise;
+use crate::{atmosphere::environment::AtmosphereProbeTextures, Bluenoise};
 
 /// Stores the bind group layouts for the environment map generation pipelines
 #[derive(Resource)]
@@ -149,8 +150,7 @@ impl Plugin for EnvironmentMapGenerationPlugin {
                         .in_set(RenderSystems::PrepareBindGroups),
                     prepare_generated_environment_map_intermediate_textures
                         .in_set(RenderSystems::PrepareResources),
-                    (downsampling_system, filtering_system)
-                        .chain()
+                    filter_environment_maps
                         .after(RenderSystems::PrepareBindGroups)
                         .before(RenderSystems::Render),
                 ),
@@ -452,6 +452,7 @@ pub struct FilteringConstants {
 /// Stores bind groups for the environment map generation pipelines
 #[derive(Component)]
 pub struct GeneratorBindGroups {
+    textures: [TextureId; 5],
     pub downsampling_first: BindGroup,
     pub downsampling_second: BindGroup,
     pub radiance: Vec<BindGroup>, // One per mip level
@@ -461,7 +462,12 @@ pub struct GeneratorBindGroups {
 
 /// Prepares bind groups for environment map generation pipelines
 pub fn prepare_generated_environment_map_bind_groups(
-    light_probes: Query<(Entity, &IntermediateTextures, &RenderEnvironmentMap)>,
+    light_probes: Query<(
+        Entity,
+        &IntermediateTextures,
+        &RenderEnvironmentMap,
+        Option<&GeneratorBindGroups>,
+    )>,
     render_device: Res<RenderDevice>,
     pipeline_cache: Res<PipelineCache>,
     queue: Res<RenderQueue>,
@@ -489,7 +495,17 @@ pub fn prepare_generated_environment_map_bind_groups(
         stbn_texture.texture_descriptor.size.height.trailing_zeros(),
     );
 
-    for (entity, textures, env_map_light) in &light_probes {
+    for (entity, textures, env_map_light, previous) in &light_probes {
+        let texture_ids = [
+            env_map_light.environment_map.texture.id(),
+            textures.environment_map.texture.id(),
+            env_map_light.diffuse_map.texture.id(),
+            env_map_light.specular_map.texture.id(),
+            stbn_texture.texture.id(),
+        ];
+        if previous.is_some_and(|p| p.textures == texture_ids) {
+            continue;
+        }
         // Determine mip chain based on input size
         let base_size = env_map_light.environment_map.texture_descriptor.size.width;
         let mip_count = compute_mip_count(base_size);
@@ -698,6 +714,7 @@ pub fn prepare_generated_environment_map_bind_groups(
         );
 
         commands.entity(entity).insert(GeneratorBindGroups {
+            textures: texture_ids,
             downsampling_first: downsampling_first_bind_group,
             downsampling_second: downsampling_second_bind_group,
             radiance: radiance_bind_groups,
@@ -743,8 +760,20 @@ fn create_placeholder_storage_view(render_device: &RenderDevice) -> TextureView 
     tex.create_view(&TextureViewDescriptor::default())
 }
 
-pub fn downsampling_system(
-    query: Query<(&GeneratorBindGroups, &RenderEnvironmentMap)>,
+#[derive(PartialEq)]
+pub(crate) struct FilterRevision {
+    capture: u64,
+    outputs_and_noise: [TextureId; 3],
+    pipelines: [ComputePipelineId; 5],
+}
+
+fn filter_environment_maps(
+    mut query: Query<(
+        Entity,
+        &GeneratorBindGroups,
+        &RenderEnvironmentMap,
+        Option<&mut AtmosphereProbeTextures>,
+    )>,
     pipeline_cache: Res<PipelineCache>,
     pipelines: Option<Res<GeneratorPipelines>>,
     mut ctx: RenderContext,
@@ -769,10 +798,36 @@ pub fn downsampling_system(
         return;
     };
 
+    let Some(radiance_pipeline) = pipeline_cache.get_compute_pipeline(pipelines.radiance) else {
+        return;
+    };
+    let Some(irradiance_pipeline) = pipeline_cache.get_compute_pipeline(pipelines.irradiance)
+    else {
+        return;
+    };
+
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
 
-    for (bind_groups, env_map_light) in &query {
+    for (entity, bind_groups, env_map_light, mut probe) in &mut query {
+        let [source, _, diffuse, specular, noise] = bind_groups.textures;
+        let revision = probe.as_ref().map(|p| FilterRevision {
+            capture: p.generation,
+            outputs_and_noise: [diffuse, specular, noise],
+            pipelines: [
+                copy_pipeline.id(),
+                downsample_first_pipeline.id(),
+                downsample_second_pipeline.id(),
+                radiance_pipeline.id(),
+                irradiance_pipeline.id(),
+            ],
+        });
+        if let Some(p) = &probe
+            && (p.generation == 0 || source != p.output || p.filtered == revision)
+        {
+            continue;
+        }
+
         // Copy base mip using compute shader with pre-built bind group
         {
             let mut compute_pass =
@@ -840,31 +895,6 @@ pub fn downsampling_system(
 
             pass_span.end(&mut compute_pass);
         }
-    }
-}
-
-pub fn filtering_system(
-    query: Query<(&GeneratorBindGroups, &RenderEnvironmentMap)>,
-    pipeline_cache: Res<PipelineCache>,
-    pipelines: Option<Res<GeneratorPipelines>>,
-    mut ctx: RenderContext,
-) {
-    let Some(pipelines) = pipelines else {
-        return;
-    };
-
-    let Some(radiance_pipeline) = pipeline_cache.get_compute_pipeline(pipelines.radiance) else {
-        return;
-    };
-    let Some(irradiance_pipeline) = pipeline_cache.get_compute_pipeline(pipelines.irradiance)
-    else {
-        return;
-    };
-
-    let diagnostics = ctx.diagnostic_recorder();
-    let diagnostics = diagnostics.as_deref();
-
-    for (bind_groups, env_map_light) in &query {
         // Radiance convolution pass
         {
             let mut compute_pass =
@@ -914,6 +944,10 @@ pub fn filtering_system(
             compute_pass.dispatch_workgroups(4, 4, 6);
 
             irr_span.end(&mut compute_pass);
+        }
+        tracing::trace!(?entity, "filtered radiance and irradiance");
+        if let Some(p) = probe.as_deref_mut() {
+            p.filtered = revision;
         }
     }
 }

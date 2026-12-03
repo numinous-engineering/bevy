@@ -22,7 +22,7 @@ use bevy_render::{
     render_asset::RenderAssets,
     render_resource::{binding_types::*, *},
     renderer::{RenderDevice, RenderQueue},
-    texture::{CachedTexture, TextureCache},
+    texture::CachedTexture,
     view::{ExtractedView, Msaa, ViewDepthStencilTexture, ViewUniform, ViewUniforms},
 };
 use bevy_shader::Shader;
@@ -392,78 +392,70 @@ pub struct AtmosphereTextures {
     pub multiscattering_lut: CachedTexture,
     pub sky_view_lut: CachedTexture,
     pub aerial_view_lut: CachedTexture,
+    pub(super) completed: [Option<(u64, TextureId, ComputePipelineId)>; 4],
+    pub(super) sky_generation: u64,
 }
 
 pub(super) fn prepare_atmosphere_textures(
-    views: Query<(Entity, &GpuAtmosphereSettings), With<ExtractedAtmosphere>>,
+    views: Query<
+        (Entity, &GpuAtmosphereSettings, Option<&AtmosphereTextures>),
+        With<ExtractedAtmosphere>,
+    >,
     render_device: Res<RenderDevice>,
-    mut texture_cache: ResMut<TextureCache>,
     mut commands: Commands,
 ) {
-    for (entity, lut_settings) in &views {
-        let transmittance_lut = texture_cache.get(
-            &render_device,
-            TextureDescriptor {
-                label: Some("transmittance_lut"),
-                size: lut_settings.transmittance_lut_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rgba16Float,
-                usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-        );
-
-        let multiscattering_lut = texture_cache.get(
-            &render_device,
-            TextureDescriptor {
-                label: Some("multiscattering_lut"),
-                size: lut_settings.multiscattering_lut_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rgba16Float,
-                usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-        );
-
-        let sky_view_lut = texture_cache.get(
-            &render_device,
-            TextureDescriptor {
-                label: Some("sky_view_lut"),
-                size: lut_settings.sky_view_lut_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rgba16Float,
-                usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-        );
-
-        let aerial_view_lut = texture_cache.get(
-            &render_device,
-            TextureDescriptor {
-                label: Some("aerial_view_lut"),
-                size: lut_settings.aerial_view_lut_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D3,
-                format: TextureFormat::Rgba16Float,
-                usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-        );
-
-        commands.entity(entity).insert({
-            AtmosphereTextures {
-                transmittance_lut,
-                multiscattering_lut,
-                sky_view_lut,
-                aerial_view_lut,
+    for (entity, settings, previous) in &views {
+        let sizes = [
+            settings.transmittance_lut_size.to_extents(),
+            settings.multiscattering_lut_size.to_extents(),
+            settings.sky_view_lut_size.to_extents(),
+            settings.aerial_view_lut_size.to_extents(),
+        ];
+        let old = previous.map(|p| {
+            [
+                &p.transmittance_lut,
+                &p.multiscattering_lut,
+                &p.sky_view_lut,
+                &p.aerial_view_lut,
+            ]
+        });
+        if old.is_some_and(|old| {
+            old.iter()
+                .zip(sizes)
+                .all(|(t, size)| t.texture.size() == size)
+        }) {
+            continue;
+        }
+        // A retained LUT must own its storage: a frame-scoped TextureCache lease
+        // could return the same texture to another view between dispatches.
+        let lut = |i: usize, label, dimension| {
+            if let Some(old) = old
+                && old[i].texture.size() == sizes[i]
+            {
+                return old[i].clone();
             }
+            let texture = render_device.create_texture(&TextureDescriptor {
+                label: Some(label),
+                size: sizes[i],
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension,
+                format: TextureFormat::Rgba16Float,
+                usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            CachedTexture {
+                default_view: texture.create_view(&TextureViewDescriptor::default()),
+                texture,
+            }
+        };
+        commands.entity(entity).insert(AtmosphereTextures {
+            transmittance_lut: lut(0, "transmittance_lut", TextureDimension::D2),
+            multiscattering_lut: lut(1, "multiscattering_lut", TextureDimension::D2),
+            sky_view_lut: lut(2, "sky_view_lut", TextureDimension::D2),
+            aerial_view_lut: lut(3, "aerial_view_lut", TextureDimension::D3),
+            completed: previous.map_or([None; 4], |p| p.completed),
+            sky_generation: previous.map_or(0, |p| p.sky_generation),
         });
     }
 }

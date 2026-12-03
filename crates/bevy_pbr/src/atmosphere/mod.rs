@@ -36,7 +36,7 @@
 //!
 //! [Unreal Engine Implementation]: https://github.com/sebh/UnrealEngineSkyAtmosphere
 
-mod environment;
+pub(crate) mod environment;
 mod node;
 pub mod resources;
 
@@ -92,6 +92,20 @@ use self::resources::{
     AtmosphereBindGroups, AtmosphereLutPipelines, AtmosphereSampler, AtmosphereTextures,
     AtmosphereTransformsOffset, RenderSkyPipelineId,
 };
+
+/// Optional render-world revisions for an application's atmosphere inputs. In order:
+/// transmittance, multiscattering, sky view and aerial view. The renderer tracks texture
+/// and pipeline replacement and propagates changes through the LUT dependencies.
+#[derive(Component, Clone, Copy, Default)]
+pub struct AtmosphereLutRevisions(pub [u64; 4]);
+
+impl AtmosphereLutRevisions {
+    /// The passes affected by a change to each pass's own inputs.
+    pub fn dependent_passes([trans, multi, sky, aerial]: [bool; 4]) -> [bool; 4] {
+        let multi = trans || multi;
+        [trans, multi, multi || sky, multi || aerial]
+    }
+}
 
 #[doc(hidden)]
 pub struct AtmospherePlugin;
