@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_asset::{embedded_asset, load_embedded_asset, Handle};
-use bevy_camera::{Camera, Camera3d};
+use bevy_camera::{Camera, Camera3d, MainPassResolutionOverride};
 use bevy_core_pipeline::{
     prepass::{DepthPrepass, NormalPrepass, ViewPrepassTextures},
     schedule::{Core3d, Core3dSystems},
@@ -184,6 +184,7 @@ impl ScreenSpaceAmbientOcclusionQualityLevel {
 fn ssao(
     view: ViewQuery<(
         &ExtractedCamera,
+        Option<&MainPassResolutionOverride>,
         &SsaoPipelineId,
         &SsaoBindGroups,
         &ViewUniformOffset,
@@ -192,10 +193,11 @@ fn ssao(
     pipeline_cache: Res<PipelineCache>,
     mut ctx: RenderContext,
 ) {
-    let (camera, pipeline_id, bind_groups, view_uniform_offset) = view.into_inner();
+    let (camera, resolution_override, pipeline_id, bind_groups, view_uniform_offset) =
+        view.into_inner();
 
     let (
-        Some(camera_size),
+        Some(physical_viewport_size),
         Some(preprocess_depth_pipeline),
         Some(spatial_denoise_pipeline),
         Some(ssao_pipeline),
@@ -208,6 +210,7 @@ fn ssao(
     else {
         return;
     };
+    let camera_size = resolution_override.map_or(physical_viewport_size, |r| r.0);
 
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
@@ -535,13 +538,20 @@ fn prepare_ssao_textures(
     mut texture_cache: ResMut<TextureCache>,
     render_device: Res<RenderDevice>,
     pipelines: Res<SsaoPipelines>,
-    views: Query<(Entity, &ExtractedCamera, &ScreenSpaceAmbientOcclusion)>,
+    views: Query<(
+        Entity,
+        &ExtractedCamera,
+        Option<&MainPassResolutionOverride>,
+        &ScreenSpaceAmbientOcclusion,
+    )>,
 ) {
-    for (entity, camera, ssao_settings) in &views {
+    for (entity, camera, resolution_override, ssao_settings) in &views {
         let Some(physical_viewport_size) = camera.physical_viewport_size else {
             continue;
         };
-        let size = physical_viewport_size.to_extents();
+        let size = resolution_override
+            .map_or(physical_viewport_size, |r| r.0)
+            .to_extents();
 
         let preprocessed_depth_texture = texture_cache.get(
             &render_device,

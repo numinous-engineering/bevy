@@ -14,7 +14,7 @@
 //
 // at your option.
 
-import package::render::mesh_view_bindings::depth_prepass_texture;
+import package::render::mesh_view_bindings::{depth_prepass_texture, view};
 import package::render::view_transformations::{
     direction_world_to_clip,
     ndc_to_uv,
@@ -33,22 +33,27 @@ import package::render::view_transformations::{
 /// Manual depth fetch helpers used on WebGPU where depth + filtering sampler is invalid.
 @if(!USE_DEPTH_SAMPLERS)
 fn depth_texel_clamped(texel: vec2<i32>) -> f32 {
-    let dims = textureDimensions(depth_prepass_texture);
-    let max_coord = vec2<i32>(i32(dims.x) - 1, i32(dims.y) - 1);
-    let clamped = clamp(texel, vec2<i32>(0), max_coord);
+    let dims = vec2<i32>(textureDimensions(depth_prepass_texture));
+    let min_coord = clamp(vec2<i32>(view.main_pass_viewport.xy), vec2<i32>(0), dims - vec2<i32>(1));
+    let max_coord = clamp(
+        vec2<i32>(view.main_pass_viewport.xy + view.main_pass_viewport.zw) - vec2<i32>(1),
+        min_coord,
+        dims - vec2<i32>(1),
+    );
+    let clamped = clamp(texel, min_coord, max_coord);
     return textureLoad(depth_prepass_texture, clamped, 0);
 }
 
 @if(!USE_DEPTH_SAMPLERS)
-fn depth_sample_nearest_clamped(uv: vec2<f32>, tex_size: vec2<f32>) -> f32 {
-    // Match nearest sampling by snapping to the closest texel center.
-    let coord = uv * tex_size - vec2(0.5);
+fn depth_sample_nearest_clamped(uv: vec2<f32>, _tex_size: vec2<f32>) -> f32 {
+    // Match nearest sampling by snapping to the closest texel center inside the main pass viewport.
+    let coord = view.main_pass_viewport.xy + uv * view.main_pass_viewport.zw - vec2(0.5);
     return depth_texel_clamped(vec2<i32>(floor(coord + vec2(0.5))));
 }
 
 @if(!USE_DEPTH_SAMPLERS)
-fn depth_sample_bilinear_clamped(uv: vec2<f32>, tex_size: vec2<f32>) -> f32 {
-    let coord = uv * tex_size - vec2(0.5);
+fn depth_sample_bilinear_clamped(uv: vec2<f32>, _tex_size: vec2<f32>) -> f32 {
+    let coord = view.main_pass_viewport.xy + uv * view.main_pass_viewport.zw - vec2(0.5);
     let base = vec2<i32>(floor(coord));
     let frac = coord - floor(coord);
 
@@ -62,16 +67,24 @@ fn depth_sample_bilinear_clamped(uv: vec2<f32>, tex_size: vec2<f32>) -> f32 {
     return mix(d0, d1, frac.y);
 }
 
+@if(USE_DEPTH_SAMPLERS)
+fn depth_uv_in_main_pass(uv: vec2<f32>, tex_size: vec2<f32>) -> vec2<f32> {
+    let vp_origin = view.main_pass_viewport.xy;
+    let vp_size = view.main_pass_viewport.zw;
+    let px = clamp(vp_origin + uv * vp_size, vp_origin + vec2(0.5), vp_origin + vp_size - vec2(0.5));
+    return px / tex_size;
+}
+
 fn depth_sample_linear(uv: vec2<f32>, tex_size: vec2<f32>) -> f32 {
     @if(USE_DEPTH_SAMPLERS)
-    return textureSampleLevel(depth_prepass_texture, depth_linear_sampler, uv, 0u);
+    return textureSampleLevel(depth_prepass_texture, depth_linear_sampler, depth_uv_in_main_pass(uv, tex_size), 0u);
     @else
     return depth_sample_bilinear_clamped(uv, tex_size);
 }
 
 fn depth_sample_nearest(uv: vec2<f32>, tex_size: vec2<f32>) -> f32 {
     @if(USE_DEPTH_SAMPLERS)
-    return textureSampleLevel(depth_prepass_texture, depth_nearest_sampler, uv, 0u);
+    return textureSampleLevel(depth_prepass_texture, depth_nearest_sampler, depth_uv_in_main_pass(uv, tex_size), 0u);
     @else
     return depth_sample_nearest_clamped(uv, tex_size);
 }
@@ -502,7 +515,7 @@ fn depth_ray_march_march(raymarch: ptr<function, DepthRayMarch>) -> DepthRayMarc
     let ray_end_uv = ndc_to_uv((*raymarch).ray_end_cs.xy);
 
     let ray_uv_delta = ray_end_uv - ray_start_uv;
-    let ray_len_px = ray_uv_delta * (*raymarch).depth_tex_size;
+    let ray_len_px = ray_uv_delta * view.main_pass_viewport.zw;
 
     let min_px_per_step = 1u;
     let step_count = max(

@@ -58,16 +58,24 @@ fn preprocess_depth(@builtin(global_invocation_id) global_id: vec3<u32>, @builti
     let pixel_coordinates1 = pixel_coordinates0 + vec2<i32>(1i, 0i);
     let pixel_coordinates2 = pixel_coordinates0 + vec2<i32>(0i, 1i);
     let pixel_coordinates3 = pixel_coordinates0 + vec2<i32>(1i, 1i);
-    let input_depth_size = vec2<f32>(textureDimensions(input_depth));
-    let depths_uv = (vec2<f32>(pixel_coordinates0) + view.viewport.xy) / input_depth_size;
-    let depths = textureGather(input_depth, point_clamp_sampler, depths_uv, vec2<i32>(1i, 1i));
-    textureStore(preprocessed_depth_mip0, pixel_coordinates0, vec4<f32>(depths.w, 0.0, 0.0, 0.0));
-    textureStore(preprocessed_depth_mip0, pixel_coordinates1, vec4<f32>(depths.z, 0.0, 0.0, 0.0));
-    textureStore(preprocessed_depth_mip0, pixel_coordinates2, vec4<f32>(depths.x, 0.0, 0.0, 0.0));
-    textureStore(preprocessed_depth_mip0, pixel_coordinates3, vec4<f32>(depths.y, 0.0, 0.0, 0.0));
+    let dims = vec2<i32>(textureDimensions(input_depth));
+    let vp_origin = clamp(vec2<i32>(view.main_pass_viewport.xy), vec2<i32>(0i), dims - vec2<i32>(1i));
+    let vp_max = clamp(
+        vec2<i32>(view.main_pass_viewport.xy + view.main_pass_viewport.zw) - vec2<i32>(1i),
+        vp_origin,
+        dims - vec2<i32>(1i),
+    );
+    let d0 = textureLoad(input_depth, clamp(vp_origin + pixel_coordinates0, vp_origin, vp_max), 0);
+    let d1 = textureLoad(input_depth, clamp(vp_origin + pixel_coordinates1, vp_origin, vp_max), 0);
+    let d2 = textureLoad(input_depth, clamp(vp_origin + pixel_coordinates2, vp_origin, vp_max), 0);
+    let d3 = textureLoad(input_depth, clamp(vp_origin + pixel_coordinates3, vp_origin, vp_max), 0);
+    textureStore(preprocessed_depth_mip0, pixel_coordinates0, vec4<f32>(d0, 0.0, 0.0, 0.0));
+    textureStore(preprocessed_depth_mip0, pixel_coordinates1, vec4<f32>(d1, 0.0, 0.0, 0.0));
+    textureStore(preprocessed_depth_mip0, pixel_coordinates2, vec4<f32>(d2, 0.0, 0.0, 0.0));
+    textureStore(preprocessed_depth_mip0, pixel_coordinates3, vec4<f32>(d3, 0.0, 0.0, 0.0));
 
     // MIP 1 - Weighted average of MIP 0's depth values (per invocation, 8x8 invocations per workgroup)
-    let depth_mip1 = weighted_average(depths.w, depths.z, depths.x, depths.y);
+    let depth_mip1 = weighted_average(d0, d1, d2, d3);
     textureStore(preprocessed_depth_mip1, base_coordinates, vec4<f32>(depth_mip1, 0.0, 0.0, 0.0));
     previous_mip_depth[local_id.x][local_id.y] = depth_mip1;
 
