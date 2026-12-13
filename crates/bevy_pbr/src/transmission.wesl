@@ -44,10 +44,12 @@ fn specular_transmissive_light(world_position: vec4<f32>, frag_coord: vec3<f32>,
 
     // Scale / offset position so that coordinate is in right space for sampling transmissive background texture
     let subview_position = (clip_exit_position.xy / clip_exit_position.w) * vec2<f32>(0.5, -0.5) + 0.5;
-    let viewport_origin = view_bindings::view.viewport.xy;
-    let viewport_size = view_bindings::view.viewport.zw;
+    let viewport_origin = view_bindings::view.main_pass_viewport.xy;
+    let viewport_size = view_bindings::view.main_pass_viewport.zw;
     let full_size = vec2<f32>(textureDimensions(view_bindings::view_transmission_texture));
-    let offset_position = (subview_position * viewport_size + viewport_origin) / full_size;
+    let uv_min = (viewport_origin + 0.5) / full_size;
+    let uv_max = (viewport_origin + viewport_size - 0.5) / full_size;
+    let offset_position = clamp((subview_position * viewport_size + viewport_origin) / full_size, uv_min, uv_max);
 
     // Fetch background color
     var background_color: vec4<f32>;
@@ -80,9 +82,11 @@ fn fetch_transmissive_background_non_rough(offset_position: vec2<f32>, frag_coor
         0.0
     );
 
+    let full_size = vec2<f32>(textureDimensions(view_bindings::view_transmission_texture));
+
     @if(DEPTH_PREPASS && !WEBGL2)
     // Use depth prepass data to reject values that are in front of the current fragment
-    if prepass_utils::prepass_depth(vec4<f32>(offset_position * view_bindings::view.viewport.zw, 0.0, 0.0), 0u) > frag_coord.z {
+    if prepass_utils::prepass_depth(vec4<f32>(offset_position * full_size, 0.0, 0.0), 0u) > frag_coord.z {
         background_color.a = 0.0;
     }
 
@@ -94,7 +98,12 @@ fn fetch_transmissive_background_non_rough(offset_position: vec2<f32>, frag_coor
 
 fn fetch_transmissive_background(offset_position: vec2<f32>, frag_coord: vec3<f32>, view_z: f32, transmission_roughness: f32) -> vec4<f32> {
     // Calculate view aspect ratio, used to scale offset so that it's proportionate
-    let aspect = view_bindings::view.viewport.z / view_bindings::view.viewport.w;
+    let viewport_origin = view_bindings::view.main_pass_viewport.xy;
+    let viewport_size = view_bindings::view.main_pass_viewport.zw;
+    let full_size = vec2<f32>(textureDimensions(view_bindings::view_transmission_texture));
+    let uv_min = (viewport_origin + 0.5) / full_size;
+    let uv_max = (viewport_origin + viewport_size - 0.5) / full_size;
+    let aspect = viewport_size.x / viewport_size.y;
 
     // Calculate how “blurry” the transmission should be.
     // Blur is more or less eyeballed to look approximately “right”, since the “correct”
@@ -166,7 +175,11 @@ fn fetch_transmissive_background(offset_position: vec2<f32>, frag_coord: vec3<f3
         let rotated_spiral_offset = (rotation_matrix * spiral_offset) * vec2(1.0, aspect);
 
         // Calculate final offset position, with blur and spiral offset
-        let modified_offset_position = offset_position + rotated_spiral_offset * blur_intensity * (1.0 - f32(pixel_checkboard) * 0.1);
+        let modified_offset_position = clamp(
+            offset_position + rotated_spiral_offset * blur_intensity * (1.0 - f32(pixel_checkboard) * 0.1) * (viewport_size / full_size),
+            uv_min,
+            uv_max,
+        );
 
         // Sample the view transmission texture at the offset position + noise offset, to get the background color
         var sample = textureSampleLevel(
@@ -178,7 +191,7 @@ fn fetch_transmissive_background(offset_position: vec2<f32>, frag_coord: vec3<f3
 
         @if(DEPTH_PREPASS && !WEBGL2)
         // Use depth prepass data to reject values that are in front of the current fragment
-        if prepass_utils::prepass_depth(vec4<f32>(modified_offset_position * view_bindings::view.viewport.zw, 0.0, 0.0), 0u) > frag_coord.z {
+        if prepass_utils::prepass_depth(vec4<f32>(modified_offset_position * full_size, 0.0, 0.0), 0u) > frag_coord.z {
             sample = vec4<f32>(0.0);
         }
 
