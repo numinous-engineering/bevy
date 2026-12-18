@@ -9,6 +9,12 @@ import package::render::clustered_forward::ClusterableObjectIndexRanges;
 
 @if(LIGHTMAP) import package::render::mesh_view_types::LIGHT_PROBE_FLAG_AFFECTS_LIGHTMAPPED_MESH_DIFFUSE;
 
+struct IrradianceVolumeLight {
+    // Irradiance already weighted by coverage.
+    irradiance: vec3<f32>,
+    coverage: f32,
+}
+
 @if(IRRADIANCE_VOLUMES_ARE_USABLE)
 
 /// See:
@@ -18,7 +24,7 @@ fn irradiance_volume_light(
     world_position: vec3<f32>,
     N: vec3<f32>,
     clusterable_object_index_ranges: ptr<function, ClusterableObjectIndexRanges>,
-) -> vec3<f32> {
+) -> IrradianceVolumeLight {
     // Find all irradiance volumes that contain the fragment. We're going to
     // accumulate all the irradiance from them in a weighted sum.
     var iterator = light_probe_iterator_new(
@@ -78,9 +84,7 @@ fn irradiance_volume_light(
         total_weight += query_result.weight;
     }
 
-    if (total_weight != 0.0) {
-        total_irradiance /= total_weight;
-    }
-
-    return total_irradiance;
+    // Normalize overlapping volumes only above full coverage. Preserve the
+    // falloff at the edges so the environment map can supply the remainder.
+    return IrradianceVolumeLight(total_irradiance / max(total_weight, 1.0), saturate(total_weight));
 }
