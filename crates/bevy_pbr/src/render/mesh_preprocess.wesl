@@ -303,6 +303,17 @@ fn main(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
         max_depth_view = max(max_depth_view, view_pos.z);
     }
 
+    // The depth pyramid covers the whole depth texture, but the main pass
+    // only draws into `view.main_pass_viewport` of it (`MainPassResolutionOverride`).
+    // Clip the box to the screen and map it into that part of the pyramid.
+    // Both phases use the current view: what the early phase culls wrongly on
+    // the frame the viewport changes is tested again in the late phase.
+    aabb = clamp(aabb, vec4(0.0), vec4(1.0));
+    let full_size = max(view.viewport.zw, vec2(1.0));
+    let vp_offset = view.main_pass_viewport.xy / full_size;
+    let vp_scale = view.main_pass_viewport.zw / full_size;
+    aabb = vec4(vp_offset + aabb.xy * vp_scale, vp_offset + aabb.zw * vp_scale);
+
     // Clip to the near plane to avoid the NDC depth becoming negative.
     @if(EARLY_PHASE)
     max_depth_view = min(-previous_view_uniforms.clip_from_view[3][2], max_depth_view);
