@@ -1893,9 +1893,18 @@ pub fn batch_and_prepare_sorted_render_phase<I, GFBD>(
         let mut batch_set: Option<SortedRenderBatchSet<GFBD>> = None;
 
         for current_index in 0..phase.items.len() {
+            let item = &mut phase.items[current_index];
+            // Retained items can lose their input or join another batch. Only
+            // this frame's batch heads get fresh draw ranges in `flush`. Leave
+            // non-mesh draws that supply their own instance ranges alone.
+            let (batch_range, extra_index) = item.batch_range_and_extra_index_mut();
+            if let PhaseItemExtraIndex::IndirectParametersIndex { .. } = extra_index {
+                *batch_range = 0..0;
+                *extra_index = PhaseItemExtraIndex::None;
+            }
+
             // Get the index of the input data, and comparison metadata, for
             // this entity.
-            let item = &phase.items[current_index];
             let entity = item.main_entity();
             let item_is_indexed = item.indexed();
             let current_batch_input_index =
