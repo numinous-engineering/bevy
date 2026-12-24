@@ -538,11 +538,13 @@ pbr_input.material.uv_transform = uv_transform;
         let ssao_tex_pos = vec2<i32>(in.position.xy - view.main_pass_viewport.xy);
         let ssao = textureLoad(screen_space_ambient_occlusion_texture, ssao_tex_pos, 0i).r;
         let ssao_multibounce = ssao_multibounce(ssao, pbr_input.material.base_color.rgb);
+        // What the asset says is sheltered must not reflect open sky either.
+        let sheltered = min(ssao, diffuse_occlusion.r);
         diffuse_occlusion = min(diffuse_occlusion, ssao_multibounce);
         // Use SSAO to estimate the specular occlusion.
         // Lagarde and Rousiers 2014, "Moving Frostbite to Physically Based Rendering"
         let roughness = lighting::perceptualRoughnessToRoughness(pbr_input.material.perceptual_roughness);
-        specular_occlusion = saturate(pow(NdotV + ssao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ssao);
+        specular_occlusion = saturate(pow(NdotV + sheltered, exp2(-16.0 * roughness - 1.0)) - 1.0 + sheltered);
 }
         pbr_input.diffuse_occlusion = diffuse_occlusion;
         pbr_input.specular_occlusion = specular_occlusion;

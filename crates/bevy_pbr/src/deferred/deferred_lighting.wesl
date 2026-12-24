@@ -65,6 +65,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION) {
         let ssao_tex_pos = vec2<i32>(in.position.xy - view.main_pass_viewport.xy);
         let ssao = textureLoad(screen_space_ambient_occlusion_texture, ssao_tex_pos, 0i).r;
+        // What the asset says is sheltered must not reflect open sky either.
+        let sheltered = min(ssao, pbr_input.diffuse_occlusion.g);
         let ssao_multibounce = ssao_multibounce(ssao, pbr_input.material.base_color.rgb);
         pbr_input.diffuse_occlusion = min(pbr_input.diffuse_occlusion, ssao_multibounce);
 
@@ -74,7 +76,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let roughness = lighting::perceptualRoughnessToRoughness(perceptual_roughness);
         // Use SSAO to estimate the specular occlusion.
         // Lagarde and Rousiers 2014, "Moving Frostbite to Physically Based Rendering"
-        pbr_input.specular_occlusion =  saturate(pow(NdotV + ssao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ssao);
+        pbr_input.specular_occlusion =  saturate(pow(NdotV + sheltered, exp2(-16.0 * roughness - 1.0)) - 1.0 + sheltered);
 }
 
         output_color = pbr_functions::apply_pbr_lighting(pbr_input);

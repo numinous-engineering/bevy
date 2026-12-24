@@ -177,7 +177,6 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     fade *= fade_xy.x * fade_xy.y;
 
     // Unpack the PBR input.
-    var specular_occlusion = pbr_input.specular_occlusion;
     let world_position = pbr_input.world_position.xyz;
     let N = pbr_input.N;
     let V = pbr_input.V;
@@ -186,6 +185,9 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let tangent_to_world = orthonormalize(N);
 
     let roughness = lighting::perceptualRoughnessToRoughness(perceptual_roughness);
+    // The G-buffer carries the asset's own occlusion; without it a recess reflects open sky.
+    let sheltered = pbr_input.diffuse_occlusion.g;
+    let specular_occlusion = saturate(pow(max(dot(N, V), 0.0001) + sheltered, exp2(-16.0 * roughness - 1.0)) - 1.0 + sheltered);
     let F0 = pbr_functions::calculate_F0(pbr_input.material.base_color.rgb, pbr_input.material.metallic, pbr_input.material.reflectance);
 
     // Get some random numbers. If the spatio-temporal blue noise (STBN) texture
