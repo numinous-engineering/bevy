@@ -43,6 +43,7 @@ import bevy_render::{
 };
 
 @if(ENVIRONMENT_MAP) import package::light_probe::environment_map;
+@if(SCREEN_SPACE_AMBIENT_OCCLUSION) import package::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
 
 /// The texture representing the color framebuffer.
 @group(2) @binding(0) var color_texture: texture_2d<f32>;
@@ -177,7 +178,12 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     fade *= fade_xy.x * fade_xy.y;
 
     // Unpack the PBR input.
-    var specular_occlusion = pbr_input.specular_occlusion;
+    // The same occlusion the lighting pass gives rougher surfaces. Without it reflections jump in brightness where the
+    // roughness crosses `max_perceptual_roughness`, and a painted map that wanders across it shows as camouflage.
+    var visibility = pbr_input.diffuse_occlusion.r;
+    @if(SCREEN_SPACE_AMBIENT_OCCLUSION)
+    visibility = min(visibility, textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(in.position.xy - view.main_pass_viewport.xy), 0i).r);
+    let specular_occlusion = pbr_functions::specular_occlusion_from_visibility(max(dot(pbr_input.N, pbr_input.V), 0.0001), visibility, perceptual_roughness);
     let world_position = pbr_input.world_position.xyz;
     let N = pbr_input.N;
     let V = pbr_input.V;

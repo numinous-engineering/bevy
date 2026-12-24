@@ -275,6 +275,13 @@ fn calculate_diffuse_color(
 }
 
 /// Remapping [0,1] reflectance to F0 for dielectrics
+/// How much of the reflected surroundings a point can see, from how open it is (baked occlusion, SSAO or the lesser of the two).
+/// Lagarde and Rousiers 2014, "Moving Frostbite to Physically Based Rendering".
+fn specular_occlusion_from_visibility(NdotV: f32, visibility: f32, perceptual_roughness: f32) -> f32 {
+    let roughness = lighting::perceptualRoughnessToRoughness(perceptual_roughness);
+    return saturate(pow(NdotV + visibility, exp2(-16.0 * roughness - 1.0)) - 1.0 + visibility);
+}
+
 fn calculate_F0_dielectric(reflectance: vec3<f32>) -> vec3<f32> {
     return 0.16 * reflectance * reflectance;
 }
