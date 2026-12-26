@@ -103,21 +103,13 @@ impl Default for RenderVisibilityRanges {
 }
 
 impl RenderVisibilityRanges {
-    /// Clears the per-frame entity table in preparation for a new frame.
-    ///
-    /// `range_to_index` and `buffer` are deliberately *not* cleared: the
-    /// GPU-driven path bakes a range's buffer index into the mesh's
-    /// `MeshInputUniform` at extraction and only refreshes it on re-extraction,
-    /// so a range must keep the same index for the lifetime of the app or
-    /// still-visible meshes would end up pointing at the wrong slot.
-    fn clear(&mut self) {
-        self.entities.clear();
-    }
-
     /// Inserts a new entity into the [`RenderVisibilityRanges`].
     fn insert(&mut self, entity: MainEntity, visibility_range: &VisibilityRange) {
         // Reuse this range's slot, or append a new one. Indices are never
-        // reused, so any index already baked into a mesh stays valid.
+        // reused: the GPU-driven path bakes a range's buffer index into the
+        // mesh's `MeshInputUniform` at extraction and only refreshes it on
+        // re-extraction, so a range must keep its index for the lifetime of
+        // the app.
         let buffer_index = match self.range_to_index.get(visibility_range) {
             Some(index) => *index,
             None => {
@@ -202,16 +194,15 @@ impl RenderVisibilityRanges {
 /// render world and inserts them into [`RenderVisibilityRanges`].
 pub fn extract_visibility_ranges(
     mut render_visibility_ranges: ResMut<RenderVisibilityRanges>,
-    visibility_ranges_query: Extract<Query<(Entity, &VisibilityRange)>>,
-    changed_ranges_query: Extract<Query<Entity, Changed<VisibilityRange>>>,
+    changed_ranges_query: Extract<Query<(Entity, &VisibilityRange), Changed<VisibilityRange>>>,
     mut removed_visibility_ranges: Extract<RemovedComponents<VisibilityRange>>,
 ) {
-    if changed_ranges_query.is_empty() && removed_visibility_ranges.read().next().is_none() {
-        return;
+    // An entity whose range was removed and added again in one frame is in both, so removals go first.
+    for entity in removed_visibility_ranges.read() {
+        let entity = MainEntity::from(entity);
+        render_visibility_ranges.entities.remove(&entity);
     }
-
-    render_visibility_ranges.clear();
-    for (entity, visibility_range) in visibility_ranges_query.iter() {
+    for (entity, visibility_range) in changed_ranges_query.iter() {
         render_visibility_ranges.insert(entity.into(), visibility_range);
     }
     render_visibility_ranges.rebuild_buffer_if_dirty();

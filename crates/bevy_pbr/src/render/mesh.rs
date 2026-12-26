@@ -1797,9 +1797,13 @@ impl RenderGpuCulledEntities {
     }
 
     /// Records that an entity became newly-invisible this frame.
+    ///
+    /// Entities that were never culled on GPU aren't in any view's table, so
+    /// there's nothing for the views to do for them.
     pub fn remove(&mut self, old_entity: MainEntity) {
-        self.removed.push(old_entity);
-        self.entities.remove(&old_entity);
+        if self.entities.remove(&old_entity).is_some() {
+            self.removed.push(old_entity);
+        }
     }
 }
 
@@ -2163,9 +2167,12 @@ fn extract_mesh_for_gpu_building(
     queue: &mut RenderMeshInstanceGpuQueue,
     any_gpu_culling: bool,
 ) {
-    // If the entity is invisible, remove it.
+    // If the entity is invisible, remove it if it was visible before.
     if !view_visibility.get() {
-        queue.remove(entity.into(), any_gpu_culling);
+        let entity = entity.into();
+        if render_mesh_instances.contains_key(&entity) {
+            queue.remove(entity, any_gpu_culling);
+        }
         return;
     }
 
