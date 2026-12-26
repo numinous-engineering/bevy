@@ -47,9 +47,9 @@ pub mod irradiance_volume;
 
 /// The maximum number of each type of light probe that each view will consider.
 ///
-/// Because the fragment shader does a linear search through the list for each
-/// fragment, this number needs to be relatively small.
-pub const MAX_VIEW_LIGHT_PROBES: usize = 8;
+/// With storage buffers a fragment only looks at the probes of its cluster, so
+/// this may be large. Without them the shader searches the whole list.
+pub const MAX_VIEW_LIGHT_PROBES: usize = 64;
 
 /// How many texture bindings are used in the fragment shader, *not* counting
 /// environment maps or irradiance volumes.
