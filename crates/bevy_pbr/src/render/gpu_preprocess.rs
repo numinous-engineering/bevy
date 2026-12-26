@@ -53,7 +53,7 @@ use bevy_render::{
     render_resource::{
         binding_types::{storage_buffer, storage_buffer_read_only, texture_2d, uniform_buffer},
         BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
-        BindingResource, Buffer, BufferBinding, BufferVec, CachedComputePipelineId,
+        BindingResource, Buffer, BufferBinding, BufferId, BufferVec, CachedComputePipelineId,
         ComputePassDescriptor, ComputePipelineDescriptor, DynamicBindGroupLayoutEntries,
         PartialBufferVec, PipelineCache, RawBufferVec, ShaderStages, ShaderType,
         SparseBufferUpdateBindGroups, SparseBufferUpdateJobs, SparseBufferUpdatePipelines,
@@ -443,6 +443,17 @@ pub struct ViewPhaseBinUnpackingBindGroup {
     /// The number of mesh instances of the appropriate type (indexed or
     /// non-indexed) for this batch set.
     pub mesh_instance_count: u32,
+    /// What the bind group was made from.
+    bound_to: BoundTo,
+}
+
+/// The buffers in a bind group, and the offset in the first one. While they
+/// stay the same, the bind group of the last frame can be used again. A large
+/// scene has thousands of them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BoundTo {
+    buffers: [BufferId; 5],
+    offset: u64,
 }
 
 /// A resource, part of the render world, that stores all the bind groups for
@@ -476,6 +487,8 @@ pub struct ViewPhaseUniformAllocationBindGroup {
     pub bind_group: BindGroup,
     /// The total number of bins in this batch set.
     pub bin_count: u32,
+    /// What the bind group was made from.
+    bound_to: BoundTo,
 }
 
 /// Stops the `GpuPreprocessNode` attempting to generate the buffer for this view
@@ -3357,19 +3370,26 @@ fn create_bin_unpacking_bind_groups(
             } => non_indexed.buffer(),
         };
 
+        let key = SceneUnpackingBuffersKey {
+            phase: *phase_type_id,
+            view: *view_entity,
+        };
+        let (last_indexed, last_non_indexed) = bin_unpacking_bind_groups
+            .remove(&key)
+            .map_or_else(Default::default, |last| (last.indexed, last.non_indexed));
+
         // Create the actual bind groups.
         bin_unpacking_bind_groups.insert(
-            SceneUnpackingBuffersKey {
-                phase: *phase_type_id,
-                view: *view_entity,
-            },
+            key,
             ViewPhaseBinUnpackingBindGroups {
                 indexed: match maybe_indexed_work_item_buffer {
                     Some(indexed_work_item_buffer) => view_phase_bin_unpacking_buffers
                         .indexed_unpacking_jobs
                         .iter()
-                        .map(|job| {
+                        .enumerate()
+                        .map(|(i, job)| {
                             create_bin_unpacking_bind_group(
+                                last_indexed.get(i),
                                 render_device,
                                 preprocess_pipelines,
                                 pipeline_cache,
@@ -3386,8 +3406,10 @@ fn create_bin_unpacking_bind_groups(
                     Some(non_indexed_work_item_buffer) => view_phase_bin_unpacking_buffers
                         .non_indexed_unpacking_jobs
                         .iter()
-                        .map(|job| {
+                        .enumerate()
+                        .map(|(i, job)| {
                             create_bin_unpacking_bind_group(
+                                last_non_indexed.get(i),
                                 render_device,
                                 preprocess_pipelines,
                                 pipeline_cache,
@@ -3406,8 +3428,9 @@ fn create_bin_unpacking_bind_groups(
 }
 
 /// Creates a bind group for the bin unpacking shader for a single (view, phase,
-/// mesh indexed-ness) combination.
+/// mesh indexed-ness) combination, or takes the one of the last frame.
 fn create_bin_unpacking_bind_group(
+    last: Option<&ViewPhaseBinUnpackingBindGroup>,
     render_device: &RenderDevice,
     preprocess_pipelines: &PreprocessPipelines,
     pipeline_cache: &PipelineCache,
@@ -3416,6 +3439,24 @@ fn create_bin_unpacking_bind_group(
     work_item_buffer: &Buffer,
     indexed: bool,
 ) -> ViewPhaseBinUnpackingBindGroup {
+    let bound_to = BoundTo {
+        buffers: [
+            bin_unpacking_metadata_buffer.id(),
+            job.render_binned_mesh_instance_buffer.id(),
+            work_item_buffer.id(),
+            job.bin_metadata_buffer.id(),
+            job.bin_index_to_bin_metadata_index_buffer.id(),
+        ],
+        offset: job.bin_unpacking_metadata_index.uniform_offset() as u64,
+    };
+    if let Some(last) = last.filter(|last| last.bound_to == bound_to) {
+        return ViewPhaseBinUnpackingBindGroup {
+            metadata_index: job.bin_unpacking_metadata_index,
+            bind_group: last.bind_group.clone(),
+            mesh_instance_count: job.mesh_instance_count,
+            bound_to,
+        };
+    }
     let bind_group = render_device.create_bind_group(
         if indexed {
             "bin unpacking indexed bind group"
@@ -3454,6 +3495,7 @@ fn create_bin_unpacking_bind_group(
         metadata_index: job.bin_unpacking_metadata_index,
         bind_group,
         mesh_instance_count: job.mesh_instance_count,
+        bound_to,
     }
 }
 
@@ -3485,12 +3527,17 @@ fn create_uniform_allocation_bind_groups(
             continue;
         };
 
+        let key = SceneUnpackingBuffersKey {
+            phase: *phase_type_id,
+            view: *view_entity,
+        };
+        let (last_indexed, last_non_indexed) = uniform_allocation_bind_groups
+            .remove(&key)
+            .map_or_else(Default::default, |last| (last.indexed, last.non_indexed));
+
         // Create the actual bind groups.
         uniform_allocation_bind_groups.insert(
-            SceneUnpackingBuffersKey {
-                phase: *phase_type_id,
-                view: *view_entity,
-            },
+            key,
             ViewPhaseUniformAllocationBindGroups {
                 indexed: match phase_indirect_parameters_buffers.indexed.metadata_buffer() {
                     None => vec![],
@@ -3498,8 +3545,10 @@ fn create_uniform_allocation_bind_groups(
                         view_phase_bin_unpacking_buffers
                             .indexed_unpacking_jobs
                             .iter()
-                            .map(|job| {
+                            .enumerate()
+                            .map(|(i, job)| {
                                 create_uniform_allocation_bind_group(
+                                    last_indexed.get(i),
                                     render_device,
                                     preprocess_pipelines,
                                     pipeline_cache,
@@ -3521,8 +3570,10 @@ fn create_uniform_allocation_bind_groups(
                         view_phase_bin_unpacking_buffers
                             .non_indexed_unpacking_jobs
                             .iter()
-                            .map(|job| {
+                            .enumerate()
+                            .map(|(i, job)| {
                                 create_uniform_allocation_bind_group(
+                                    last_non_indexed.get(i),
                                     render_device,
                                     preprocess_pipelines,
                                     pipeline_cache,
@@ -3541,8 +3592,9 @@ fn create_uniform_allocation_bind_groups(
 }
 
 /// Creates a bind group for the uniform allocation shader for a single (view,
-/// phase, mesh indexed-ness) combination.
+/// phase, mesh indexed-ness) combination, or takes the one of the last frame.
 fn create_uniform_allocation_bind_group(
+    last: Option<&ViewPhaseUniformAllocationBindGroup>,
     render_device: &RenderDevice,
     preprocess_pipelines: &PreprocessPipelines,
     pipeline_cache: &PipelineCache,
@@ -3551,6 +3603,24 @@ fn create_uniform_allocation_bind_group(
     indirect_parameters_metadata_buffer: &Buffer,
     indexed: bool,
 ) -> ViewPhaseUniformAllocationBindGroup {
+    let bound_to = BoundTo {
+        buffers: [
+            uniform_allocation_metadata_buffer.id(),
+            job.bin_metadata_buffer.id(),
+            indirect_parameters_metadata_buffer.id(),
+            job.fan_buffer.id(),
+            job.fan_buffer.id(),
+        ],
+        offset: job.uniform_allocation_metadata_index.uniform_offset() as u64,
+    };
+    if let Some(last) = last.filter(|last| last.bound_to == bound_to) {
+        return ViewPhaseUniformAllocationBindGroup {
+            metadata_index: job.uniform_allocation_metadata_index,
+            bind_group: last.bind_group.clone(),
+            bin_count: job.bin_count,
+            bound_to,
+        };
+    }
     let bind_group = render_device.create_bind_group(
         if indexed {
             "uniform allocation indexed bind group"
@@ -3587,6 +3657,7 @@ fn create_uniform_allocation_bind_group(
         metadata_index: job.uniform_allocation_metadata_index,
         bind_group,
         bin_count: job.bin_count,
+        bound_to,
     }
 }
 

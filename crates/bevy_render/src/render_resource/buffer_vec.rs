@@ -216,7 +216,7 @@ impl<T: NoUninit> RawBufferVec<T> {
 
     fn upload_is_current(&self, buffer_id: BufferId) -> bool {
         self.uploaded_bytes.as_ref().is_some_and(|(id, bytes)| {
-            *id == buffer_id && bytes.as_slice() == must_cast_slice(&self.values)
+            *id == buffer_id && bytes.as_slice() == must_cast_slice::<T, u8>(&self.values)
         })
     }
 

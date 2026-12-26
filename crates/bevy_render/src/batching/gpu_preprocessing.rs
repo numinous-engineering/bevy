@@ -1302,20 +1302,14 @@ impl UntypedPhaseIndirectParametersBuffers {
                 indirect_parameters_count: 0,
             });
             self.indexed
-                .view_to_indirect_parameters_batch_ranges
-                .entry(*retained_view_entity)
-                .or_default()
-                .push(indirect_parameters_range.clone());
+                .add_batch_range(*retained_view_entity, indirect_parameters_range);
         } else {
             self.non_indexed.batch_sets.push(IndirectBatchSet {
                 indirect_parameters_base: indirect_parameters_range.start,
                 indirect_parameters_count: 0,
             });
             self.non_indexed
-                .view_to_indirect_parameters_batch_ranges
-                .entry(*retained_view_entity)
-                .or_default()
-                .push(indirect_parameters_range.clone());
+                .add_batch_range(*retained_view_entity, indirect_parameters_range);
         }
     }
 
@@ -1524,6 +1518,25 @@ where
     /// Sets the [`IndirectParametersMetadata`] for the mesh at the given index.
     pub fn set(&mut self, index: u32, value: IndirectParametersMetadata) {
         self.metadata.set(index as usize, value);
+    }
+
+    /// Records that `view` draws the batches in `range`, so that the indirect
+    /// parameters building shader processes them.
+    ///
+    /// The shader handles each batch by itself, so a range that begins where
+    /// the last one ends becomes one with it, and they share a dispatch. Sorted
+    /// phases have a batch set for nearly every item: a few thousand panes of
+    /// glass would otherwise be as many dispatches, with barriers in between,
+    /// three times for each view.
+    fn add_batch_range(&mut self, view: RetainedViewEntity, range: Range<u32>) {
+        let ranges = self
+            .view_to_indirect_parameters_batch_ranges
+            .entry(view)
+            .or_default();
+        match ranges.last_mut() {
+            Some(last) if last.end == range.start => last.end = range.end,
+            _ => ranges.push(range),
+        }
     }
 
     /// Returns the number of batches corresponding to meshes that are currently
@@ -2593,13 +2606,12 @@ where
         indirect_parameters_buffers: &mut MeshClassIndirectParametersBuffers<IP>,
         retained_view_entity: RetainedViewEntity,
     ) where
-        IP: Clone + ShaderSize + WriteInto,
+        IP: MeshClassIndirectParameters,
     {
-        indirect_parameters_buffers
-            .view_to_indirect_parameters_batch_ranges
-            .entry(retained_view_entity)
-            .or_default()
-            .push(self.initial_indirect_parameters_index..self.indirect_parameters_index);
+        indirect_parameters_buffers.add_batch_range(
+            retained_view_entity,
+            self.initial_indirect_parameters_index..self.indirect_parameters_index,
+        );
     }
 }
 
@@ -3206,5 +3218,22 @@ mod tests {
 
         instance_buffer.add(TestData(5));
         assert_eq!(instance_buffer.buffer().len(), 1);
+    }
+
+    #[test]
+    fn batch_ranges_side_by_side_share_a_dispatch() {
+        let [near, far] = [1, 2].map(|index| {
+            RetainedViewEntity::new(Entity::from_raw_u32(index).unwrap().into(), None, 0)
+        });
+        let mut buffers =
+            MeshClassIndirectParametersBuffers::<IndirectParametersIndexed>::new(false);
+        buffers.add_batch_range(near, 0..1);
+        buffers.add_batch_range(near, 1..4);
+        buffers.add_batch_range(far, 4..6);
+        buffers.add_batch_range(near, 6..7);
+
+        let ranges = &buffers.view_to_indirect_parameters_batch_ranges;
+        assert_eq!(ranges[&near], [0..4, 6..7]);
+        assert_eq!(ranges[&far], [4..6]);
     }
 }
