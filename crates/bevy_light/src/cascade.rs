@@ -32,6 +32,21 @@ pub struct CascadeShadowConfig {
     pub minimum_distance: f32,
 }
 
+impl CascadeShadowConfig {
+    /// How far from the camera a cascade takes every caster to be at the least when it chooses levels of detail: where
+    /// the cascade before it ends.
+    ///
+    /// What is closer than that shows its own shadow in a cascade before, so here it needs no more detail than what
+    /// stands at that distance.
+    pub fn lod_least_distance(&self, cascade: usize) -> f32 {
+        cascade
+            .checked_sub(1)
+            .and_then(|before| self.bounds.get(before))
+            .copied()
+            .unwrap_or(0.0)
+    }
+}
+
 impl Default for CascadeShadowConfig {
     fn default() -> Self {
         CascadeShadowConfigBuilder::default().into()

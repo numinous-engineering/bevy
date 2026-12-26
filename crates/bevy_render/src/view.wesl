@@ -91,6 +91,8 @@ struct View {
     /// associated with a camera, in which case it's the position of the primary
     /// camera.
     lod_view_world_position: vec3<f32>,
+    /// The least distance visibility ranges are resolved for: where a shadow cascade begins, and 0 for a camera.
+    lod_least_distance: f32,
     color_grading: ColorGrading,
     mip_bias: f32,
     frame_count: u32,

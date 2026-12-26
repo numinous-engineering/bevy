@@ -49,7 +49,7 @@ use bevy_render::occlusion_culling::{
 use bevy_render::sync_world::{MainEntity, MainEntityHashMap, MainEntityHashSet, RenderEntity};
 use bevy_render::view::{
     RenderExtractedShadowMapVisibleEntities, RenderShadowLodOrigin, RenderShadowMapVisibleEntities,
-    RenderVisibleEntities, VisibilityExtractionSystemParam,
+    RenderVisibleEntities, ViewLodLeastDistance, VisibilityExtractionSystemParam,
 };
 use bevy_render::{
     batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreprocessingSupport},
@@ -2032,6 +2032,11 @@ pub fn prepare_lights(
                         cascade_index,
                     },
                     (*light_render_layers).clone(),
+                    ViewLodLeastDistance(
+                        light
+                            .cascade_shadow_config
+                            .lod_least_distance(cascade_index),
+                    ),
                 ));
 
                 if !matches!(gpu_preprocessing_mode, GpuPreprocessingMode::Culling) {

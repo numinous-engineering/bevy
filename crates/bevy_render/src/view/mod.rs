@@ -696,6 +696,13 @@ impl ColorGrading {
 #[derive(Default, Resource, Debug)]
 pub struct RenderShadowLodOrigin(pub Vec3);
 
+/// How far away a view takes everything to be at the least when it chooses levels of detail, in metres.
+///
+/// The shadow map of a directional light's cascade has this: what stands close to the camera, but casts its shadow into
+/// a cascade that begins further off, doesn't need more detail there than something at the cascade's near end.
+#[derive(Component, Clone, Copy, Default, Debug)]
+pub struct ViewLodLeastDistance(pub f32);
+
 #[derive(Clone, ShaderType)]
 pub struct ViewUniform {
     pub clip_from_world: Mat4,
@@ -752,6 +759,8 @@ pub struct ViewUniform {
     /// associated with a camera, in which case it's the position of the primary
     /// camera.
     pub lod_view_world_position: Vec3,
+    /// The least distance visibility ranges are resolved for. See [`ViewLodLeastDistance`].
+    pub lod_least_distance: f32,
     pub color_grading: ColorGradingUniform,
     pub mip_bias: f32,
     pub frame_count: u32,
@@ -1185,6 +1194,7 @@ pub fn prepare_view_uniforms(
         Option<&TemporalJitter>,
         Option<&MipBias>,
         Option<&MainPassResolutionOverride>,
+        Option<&ViewLodLeastDistance>,
     )>,
     frame_count: Res<FrameCount>,
     shadow_lod_origin: Option<Res<RenderShadowLodOrigin>>,
@@ -1206,6 +1216,7 @@ pub fn prepare_view_uniforms(
         temporal_jitter,
         mip_bias,
         resolution_override,
+        lod_least_distance,
     ) in &views
     {
         let viewport = extracted_view.viewport.as_vec4();
@@ -1269,7 +1280,7 @@ pub fn prepare_view_uniforms(
                     .auxiliary_entity
                     .and_then(|entity| views.get(*entity).ok())
                 {
-                    Some((_, _, camera_view, _, _, _, _)) => {
+                    Some((_, _, camera_view, ..)) => {
                         camera_view.world_from_view.translation()
                     }
                     None => shadow_lod_origin.0,
@@ -1294,6 +1305,7 @@ pub fn prepare_view_uniforms(
                 main_pass_viewport,
                 frustum,
                 lod_view_world_position,
+                lod_least_distance: lod_least_distance.map_or(0.0, |least| least.0),
                 color_grading: extracted_view.color_grading.clone().into(),
                 mip_bias: mip_bias.unwrap_or(&MipBias(0.0)).0,
                 frame_count: frame_count.0,

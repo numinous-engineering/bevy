@@ -345,12 +345,14 @@ pub fn check_dir_light_mesh_visibility(
         (
             &DirectionalLight,
             &CascadesFrusta,
+            &CascadeShadowConfig,
             &mut CascadesVisibleEntities,
             Option<&RenderLayers>,
             &ViewVisibility,
         ),
         Without<SpotLight>,
     >,
+    views: Query<&GlobalTransform, With<Camera>>,
     visible_entity_query: Query<
         (
             Entity,
@@ -358,7 +360,7 @@ pub fn check_dir_light_mesh_visibility(
             Option<&RenderLayers>,
             Option<&Aabb>,
             Option<&GlobalTransform>,
-            Has<VisibilityRange>,
+            Option<&VisibilityRange>,
             Has<NoFrustumCulling>,
         ),
         (
@@ -368,14 +370,17 @@ pub fn check_dir_light_mesh_visibility(
             With<Mesh3d>,
         ),
     >,
-    visible_entity_ranges: Option<Res<VisibleEntityRanges>>,
     mut defer_visible_entities_queue: Local<Parallel<Vec<Entity>>>,
     mut view_visible_entities_queue: Local<Parallel<Vec<Vec<Entity>>>>,
 ) {
-    let visible_entity_ranges = visible_entity_ranges.as_deref();
-
-    for (directional_light, frusta, mut visible_entities, maybe_view_mask, light_view_visibility) in
-        &mut directional_lights
+    for (
+        directional_light,
+        frusta,
+        config,
+        mut visible_entities,
+        maybe_view_mask,
+        light_view_visibility,
+    ) in &mut directional_lights
     {
         let mut views_to_remove = Vec::new();
         for (view, cascade_view_entities) in &mut visible_entities.entities {
@@ -406,6 +411,8 @@ pub fn check_dir_light_mesh_visibility(
         let view_mask = maybe_view_mask.unwrap_or_default();
 
         for (view, view_frusta) in &frusta.frusta {
+            let eye = views.get(*view).ok().map(GlobalTransform::translation_vec3a);
+
             // Resize any per-thread buffer left at a stale state from a prior frame.
             // Threads receiving no work this frame won't run the `init` closure from `par_iter`, and without this
             // their buffer might be indexed out-of-bounds during collection if the number of cascades has increased.
@@ -426,7 +433,7 @@ pub fn check_dir_light_mesh_visibility(
                     maybe_entity_mask,
                     maybe_aabb,
                     maybe_transform,
-                    has_visibility_range,
+                    maybe_visibility_range,
                     has_no_frustum_culling,
                 )| {
                     if !inherited_visibility.get() {
@@ -438,21 +445,37 @@ pub fn check_dir_light_mesh_visibility(
                         return;
                     }
 
-                    // Check visibility ranges.
-                    if has_visibility_range
-                        && visible_entity_ranges.is_some_and(|visible_entity_ranges| {
-                            !visible_entity_ranges.entity_is_in_range_of_view(entity, *view)
+                    // How far the entity is from the camera, if that decides whether it is drawn.
+                    let ranged = maybe_visibility_range.zip(eye).zip(maybe_transform).map(
+                        |((range, eye), transform)| {
+                            let middle = match maybe_aabb {
+                                Some(aabb) if range.use_aabb => {
+                                    transform.affine().transform_point3a(aabb.center)
+                                }
+                                _ => transform.translation_vec3a(),
+                            };
+                            (range, eye.distance(middle))
+                        },
+                    );
+                    let is_in_range = |cascade: usize| {
+                        ranged.is_none_or(|(range, distance)| {
+                            range.is_visible_at_all(
+                                distance.max(config.lod_least_distance(cascade)),
+                            )
                         })
-                    {
-                        return;
-                    }
+                    };
 
                     if let (Some(aabb), Some(transform)) = (maybe_aabb, maybe_transform) {
                         let mut visible = false;
-                        for (frustum, frustum_visible_entities) in view_frusta
+                        for (cascade, (frustum, frustum_visible_entities)) in view_frusta
                             .iter()
                             .zip(view_visible_entities_local_queue.iter_mut())
+                            .enumerate()
                         {
+                            if !is_in_range(cascade) {
+                                continue;
+                            }
+
                             // Disable near-plane culling, as a shadow caster could lie before the near plane.
                             if !has_no_frustum_culling
                                 && !frustum.intersects_obb(aabb, &transform.affine(), false, true)
@@ -468,9 +491,12 @@ pub fn check_dir_light_mesh_visibility(
                         }
                     } else {
                         defer_visible_entities_local_queue.push(entity);
-                        for frustum_visible_entities in view_visible_entities_local_queue.iter_mut()
+                        for (cascade, frustum_visible_entities) in
+                            view_visible_entities_local_queue.iter_mut().enumerate()
                         {
-                            frustum_visible_entities.push(entity);
+                            if is_in_range(cascade) {
+                                frustum_visible_entities.push(entity);
+                            }
                         }
                     }
                 },

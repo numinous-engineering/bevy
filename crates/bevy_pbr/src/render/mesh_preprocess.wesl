@@ -226,7 +226,8 @@ fn main(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
             world_pos = world_from_local[3].xyz;
         }
 
-        let camera_distance = length(world_pos - view.lod_view_world_position);
+        let camera_distance =
+            max(length(world_pos - view.lod_view_world_position), view.lod_least_distance);
         // `x` is the minimum range; `w` is the largest range.
         if (camera_distance < lod_range.x || camera_distance >= lod_range.w) {
             return;
