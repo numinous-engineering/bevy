@@ -9,7 +9,7 @@
 
 pub mod box_shadow;
 pub mod clipping;
-mod gradient;
+pub mod gradient;
 mod image;
 pub use image::ImageNodeAssetChangedSystems;
 mod pipeline;
