@@ -281,8 +281,9 @@ fn collect_render_assets_to_reextract<A: RenderAsset>(
     mut render_assets: ResMut<RenderAssets<A>>,
     mut prepare_next_frame: ResMut<PrepareNextFrameAssets<A>>,
 ) {
-    let ids: Vec<_> = render_assets.0.drain().map(|(id, _)| id).collect();
-    prepare_next_frame.assets.clear();
+    let mut ids: Vec<_> = render_assets.0.drain().map(|(id, _)| id).collect();
+    ids.extend(prepare_next_frame.assets.drain(..).map(|(id, _)| id));
+    prepare_next_frame.previous.clear();
     if !ids.is_empty() {
         commands.insert_resource(RenderAssetsToReExtract::<A> { ids });
     }
@@ -378,12 +379,16 @@ pub(crate) fn extract_render_asset<A: RenderAsset>(
 #[derive(Resource)]
 pub struct PrepareNextFrameAssets<A: RenderAsset> {
     assets: Vec<(AssetId<A::SourceAsset>, A::SourceAsset)>,
+    // Hide stale assets from consumers, but keep their allocations available for
+    // in-place updates. A later extraction can supersede the queued source.
+    previous: HashMap<AssetId<A::SourceAsset>, A>,
 }
 
 impl<A: RenderAsset> Default for PrepareNextFrameAssets<A> {
     fn default() -> Self {
         Self {
             assets: Default::default(),
+            previous: Default::default(),
         }
     }
 }
@@ -421,9 +426,10 @@ pub fn prepare_assets<A: RenderAsset>(
             0
         };
 
-        let previous_asset = render_assets.get(id);
+        let previous_asset = prepare_next_frame.previous.get(&id);
         match A::prepare_asset(extracted_asset, id, &mut param, previous_asset) {
             Ok(prepared_asset) => {
+                prepare_next_frame.previous.remove(&id);
                 render_assets.insert(id, prepared_asset);
                 bpf.write_bytes(write_bytes);
                 wrote_asset_count += 1;
@@ -432,6 +438,7 @@ pub fn prepare_assets<A: RenderAsset>(
                 prepare_next_frame.assets.push((id, extracted_asset));
             }
             Err(PrepareAssetError::AsBindGroupError(e)) => {
+                prepare_next_frame.previous.remove(&id);
                 error!(
                     "{} Bind group construction failed: {e}",
                     core::any::type_name::<A>()
@@ -441,6 +448,7 @@ pub fn prepare_assets<A: RenderAsset>(
     }
 
     for removed in extracted_assets.removed.drain() {
+        prepare_next_frame.previous.remove(&removed);
         render_assets.remove(removed);
         A::unload_asset(removed, &mut param);
     }
@@ -449,10 +457,15 @@ pub fn prepare_assets<A: RenderAsset>(
         // we remove previous here to ensure that if we are updating the asset then
         // any users will not see the old asset after a new asset is extracted,
         // even if the new asset is not yet ready or we are out of bytes to write.
-        let previous_asset = render_assets.remove(id);
+        let previous_asset = render_assets
+            .remove(id)
+            .or_else(|| prepare_next_frame.previous.remove(&id));
 
         let write_bytes = if let Some(size) = A::byte_len(&extracted_asset) {
             if bpf.exhausted() {
+                if let Some(previous) = previous_asset {
+                    prepare_next_frame.previous.insert(id, previous);
+                }
                 prepare_next_frame.assets.push((id, extracted_asset));
                 continue;
             }
@@ -468,6 +481,9 @@ pub fn prepare_assets<A: RenderAsset>(
                 wrote_asset_count += 1;
             }
             Err(PrepareAssetError::RetryNextUpdate(extracted_asset)) => {
+                if let Some(previous) = previous_asset {
+                    prepare_next_frame.previous.insert(id, previous);
+                }
                 prepare_next_frame.assets.push((id, extracted_asset));
             }
             Err(PrepareAssetError::AsBindGroupError(e)) => {
