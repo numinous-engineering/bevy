@@ -1422,9 +1422,10 @@ pub fn queue_prepass_material_meshes(
                 continue;
             };
 
+            // A view without a deferred prepass draws deferred materials forward. It was specialized that way.
             let deferred = match material.properties.render_method {
                 OpaqueRendererMethod::Forward => false,
-                OpaqueRendererMethod::Deferred => true,
+                OpaqueRendererMethod::Deferred => opaque_deferred_phase.is_some(),
                 OpaqueRendererMethod::Auto => unreachable!(),
             };
 

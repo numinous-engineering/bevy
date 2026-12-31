@@ -45,8 +45,9 @@ use bevy_utils::{once, prelude::default};
 use tracing::info;
 
 use crate::{
-    binding_arrays_are_usable, deferred::deferred_lighting, Bluenoise, MeshPipelineSystems,
-    MeshPipelineViewLayoutKey, MeshPipelineViewLayouts, MeshViewBindGroup, ViewKeyCache,
+    binding_arrays_are_usable, deferred::deferred_lighting, main_transmissive_pass_3d, Bluenoise,
+    MeshPipelineSystems, MeshPipelineViewLayoutKey, MeshPipelineViewLayouts, MeshViewBindGroup,
+    ViewKeyCache,
 };
 
 /// Enables screen-space reflections for a camera.
@@ -214,9 +215,11 @@ impl Plugin for ScreenSpaceReflectionsPlugin {
             )
             .add_systems(
                 Core3d,
+                // After the opaque pass, or what is drawn forward would be black in the reflections.
                 screen_space_reflections
                     .after(deferred_lighting)
-                    .before(main_opaque_pass_3d)
+                    .after(main_opaque_pass_3d)
+                    .before(main_transmissive_pass_3d)
                     .in_set(Core3dSystems::MainPass),
             );
     }

@@ -115,10 +115,12 @@ fn evaluate_ssr(R_world: vec3<f32>, P_world: vec3<f32>, jitter: f32) -> vec4<f32
 
     let raymarch_result = depth_ray_march_march(&raymarch);
     if (raymarch_result.hit) {
-        return vec4(
-            textureSampleLevel(color_texture, color_sampler, raymarch_result.hit_uv, 0.0).rgb,
-            0.0
-        );
+        // The main pass may fill only part of the texture.
+        let origin = view.main_pass_viewport.xy;
+        let size = view.main_pass_viewport.zw;
+        let hit = clamp(origin + raymarch_result.hit_uv * size, origin + 0.5, origin + size - 0.5);
+        let uv = hit / vec2<f32>(textureDimensions(color_texture));
+        return vec4(textureSampleLevel(color_texture, color_sampler, uv, 0.0).rgb, 0.0);
     }
 
     return vec4(0.0, 0.0, 0.0, 1.0);
@@ -135,8 +137,14 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let gbuffer = textureLoad(deferred_prepass_texture, vec2<i32>(frag_coord.xy), 0);
     let pbr_input = pbr_input_from_deferred_gbuffer(frag_coord, gbuffer);
 
-    // Don't do anything if the surface is too rough or too smooth
+    // Don't do anything if the surface is too rough or too smooth: the lighting pass gave it its environment light
+    // (`use_ssr` in `pbr_functions.wesl`). What was drawn forward has an empty G-buffer, and is done too.
     let perceptual_roughness = pbr_input.material.perceptual_roughness;
+    if (all(gbuffer == vec4(0u))
+        || perceptual_roughness < ssr_settings.min_perceptual_roughness
+        || perceptual_roughness > ssr_settings.max_perceptual_roughness) {
+        return fragment;
+    }
 
     var min_fade: f32;
     if (ssr_settings.min_perceptual_roughness >= ssr_settings.min_perceptual_roughness_fully_active) {
