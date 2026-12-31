@@ -107,7 +107,7 @@ fn evaluate_ssr(R_world: vec3<f32>, P_world: vec3<f32>, jitter: f32) -> vec4<f32
     depth_ray_march_from_cs(&raymarch, position_world_to_ndc(P_world));
     depth_ray_march_to_ws_dir(&raymarch, normalize(R_world));
     raymarch.linear_steps = ssr_settings.linear_steps;
-    raymarch.bisection_steps = ssr_settings.bisection_steps;
+    raymarch.bisection_steps = ssr_settings.bisection_steps & 255u; // TRIAL
     raymarch.use_secant = ssr_settings.use_secant != 0u;
     raymarch.depth_thickness_linear_z = ssr_settings.thickness;
     raymarch.jitter = jitter;
@@ -235,13 +235,21 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let N_tangent = vec3(0.0, 0.0, 1.0);
     let V_tangent = V * tangent_to_world;
 
-    let brdf_sample = sample_specular_brdf(V_tangent, roughness, F0, urand, N_tangent);
-    let R_stochastic = tangent_to_world * brdf_sample.wi;
-    let brdf_sample_value_over_pdf = brdf_sample.value_over_pdf;
-
-    // Do the raymarching.
-    let ssr_specular = evaluate_ssr(R_stochastic, world_position, raymarch_jitter);
-    var indirect_light = (ssr_specular.rgb * brdf_sample_value_over_pdf) * fade;
+    // TRIAL
+    let rays = max(u32(ssr_settings.linear_march_exponent), 1u);
+    let narrowed = 1.0 - fract(ssr_settings.linear_march_exponent);
+    let cap = f32(ssr_settings.bisection_steps >> 8u) / 16.0;
+    var ssr_specular = vec4(0.0);
+    for (var i = 0u; i < rays; i++) {
+        let u = fract(urand + f32(i) * vec2(0.7548777, 0.5698403)) * vec2(1.0, narrowed);
+        let brdf_sample = sample_specular_brdf(V_tangent, roughness, F0, u, N_tangent);
+        let ray = evaluate_ssr(tangent_to_world * brdf_sample.wi, world_position, fract(raymarch_jitter + f32(i) * 0.618034));
+        let luma = dot(ray.rgb, vec3(0.2126, 0.7152, 0.0722));
+        let most = select(1e9, cap, cap > 0.0);
+        ssr_specular += vec4(ray.rgb * min(1.0, most / max(luma, 1e-4)) * brdf_sample.value_over_pdf, ray.a);
+    }
+    ssr_specular /= f32(rays);
+    var indirect_light = ssr_specular.rgb * fade;
 
     // Sample the environment map if necessary.
     //
