@@ -72,13 +72,15 @@ use bevy_render::{
 };
 use bevy_transform::components::GlobalTransform;
 
+use crate::main_transmissive_pass_3d;
 use bevy_shader::load_shader_library;
 use environment::{
     atmosphere_environment, init_atmosphere_probe_layout, init_atmosphere_probe_pipeline,
     on_insert_atmosphere_environment_map_light, on_remove_atmosphere_environment_map_light,
     prepare_atmosphere_probe_bind_groups, prepare_probe_textures, AtmosphereEnvironmentMap,
 };
-use node::{atmosphere_luts, render_sky};
+use node::atmosphere_luts;
+pub(crate) use node::render_sky;
 use resources::{
     prepare_atmosphere_transforms, prepare_atmosphere_uniforms, queue_render_sky_pipelines,
     AtmosphereTransforms, GpuAtmosphere, RenderSkyBindGroupLayouts,
@@ -208,8 +210,10 @@ impl Plugin for AtmospherePlugin {
                         .chain()
                         .after(Core3dSystems::Prepass)
                         .before(Core3dSystems::MainPass),
+                    // Before the transmissive pass, whose glass shows a copy of what is behind it.
                     render_sky
                         .after(main_opaque_pass_3d)
+                        .before(main_transmissive_pass_3d)
                         .before(main_transparent_pass_3d),
                 ),
             );

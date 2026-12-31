@@ -6,7 +6,7 @@ use bevy_app::{App, Plugin};
 use bevy_asset::{AssetServer, Handle};
 use bevy_core_pipeline::{
     core_3d::{main_opaque_pass_3d, DEPTH_PREPASS_TEXTURE_SUPPORTED},
-    prepass::{DeferredPrepass, DepthPrepass},
+    prepass::{DeferredPrepass, DepthPrepass, NormalPrepass},
     schedule::{Core3d, Core3dSystems},
     FullscreenShader,
 };
@@ -45,7 +45,7 @@ use bevy_utils::{once, prelude::default};
 use tracing::info;
 
 use crate::{
-    binding_arrays_are_usable, deferred::deferred_lighting, main_transmissive_pass_3d, Bluenoise,
+    atmosphere::render_sky, binding_arrays_are_usable, deferred::deferred_lighting, main_transmissive_pass_3d, Bluenoise,
     MeshPipelineSystems, MeshPipelineViewLayoutKey, MeshPipelineViewLayouts, MeshViewBindGroup,
     ViewKeyCache,
 };
@@ -78,7 +78,7 @@ pub struct ScreenSpaceReflectionsPlugin;
 /// which is required for screen-space raymarching.
 #[derive(Clone, Component, Reflect)]
 #[reflect(Component, Default, Clone)]
-#[require(DepthPrepass, DeferredPrepass)]
+#[require(DepthPrepass, NormalPrepass, DeferredPrepass)]
 #[doc(alias = "Ssr")]
 pub struct ScreenSpaceReflections {
     /// The perceptual roughness range over which SSR begins to fade in.
@@ -215,10 +215,13 @@ impl Plugin for ScreenSpaceReflectionsPlugin {
             )
             .add_systems(
                 Core3d,
-                // After the opaque pass, or what is drawn forward would be black in the reflections.
+                // After the opaque pass, or what is drawn forward would be black in the reflections. Before the sky,
+                // which lays the air over them. Nothing else may draw in between: this pass swaps the view's two
+                // textures, and a pass that runs beside it could draw into the one that is left behind.
                 screen_space_reflections
                     .after(deferred_lighting)
                     .after(main_opaque_pass_3d)
+                    .before(render_sky)
                     .before(main_transmissive_pass_3d)
                     .in_set(Core3dSystems::MainPass),
             );
@@ -263,13 +266,15 @@ pub fn screen_space_reflections(
         return;
     };
 
-    // Set up a standard pair of postprocessing textures.
-    let postprocess = view_target.post_process_write();
-
     // Get blue noise texture for SSR.
     let Some(stbn_texture) = render_images.get(&bluenoise.texture) else {
         return;
     };
+
+    // Set up a standard pair of postprocessing textures. This swaps them, so from here on the pass has to run: to
+    // return after it would lose all that has been drawn.
+    let postprocess = view_target.post_process_write();
+
     let stbn_view = stbn_texture.texture.create_view(&TextureViewDescriptor {
         label: Some("ssr_stbn_view"),
         dimension: Some(TextureViewDimension::D2Array),
@@ -504,6 +509,13 @@ impl SpecializedRenderPipeline for ScreenSpaceReflectionsPipeline {
             .contains(MeshPipelineViewLayoutKey::SCREEN_SPACE_AMBIENT_OCCLUSION)
         {
             shader_defs.push("SCREEN_SPACE_AMBIENT_OCCLUSION".into());
+        }
+
+        if key
+            .mesh_pipeline_view_key
+            .contains(MeshPipelineViewLayoutKey::NORMAL_PREPASS)
+        {
+            shader_defs.push("NORMAL_PREPASS".into());
         }
 
         if self.binding_arrays_are_usable {

@@ -14,6 +14,7 @@ import package::{
             ssr_settings
         },
         pbr_functions,
+        pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
         utils,
         view_transformations::{
             depth_ndc_to_view_z,
@@ -43,6 +44,7 @@ import bevy_render::{
 };
 
 @if(ENVIRONMENT_MAP) import package::light_probe::environment_map;
+@if(NORMAL_PREPASS) import package::render::mesh_view_bindings::normal_prepass_texture;
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION) import package::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
 
 /// The texture representing the color framebuffer.
@@ -141,8 +143,15 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // (`use_ssr` in `pbr_functions.wesl`). What was drawn forward has an empty G-buffer, and is done too.
     let perceptual_roughness = pbr_input.material.perceptual_roughness;
     if (all(gbuffer == vec4(0u))
+        || (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) != 0u
         || perceptual_roughness < ssr_settings.min_perceptual_roughness
         || perceptual_roughness > ssr_settings.max_perceptual_roughness) {
+        return fragment;
+    }
+    // What came into view this frame is drawn in the late prepass. In front of a deferred surface it leaves that one's
+    // G-buffer behind, and only the normals tell (`deferred_output` in `deferred/functions.wesl`).
+    @if(NORMAL_PREPASS)
+    if (textureLoad(normal_prepass_texture, vec2<i32>(frag_coord.xy), 0).a > 0.5) {
         return fragment;
     }
 

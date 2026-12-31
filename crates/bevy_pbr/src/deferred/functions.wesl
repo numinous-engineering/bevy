@@ -143,9 +143,10 @@ fn deferred_output(in: VertexOutput, pbr_input: PbrInput) -> FragmentOutput {
     out.deferred = deferred_gbuffer_from_pbr_input(pbr_input);
     // lighting pass id (used to determine which lighting shader to run for the fragment)
     out.deferred_lighting_pass_id = pbr_input.material.deferred_lighting_pass_id;
-    // normal if required
+    // normal if required. An alpha of 0 says that the pixel is deferred. What is drawn forward writes 1, also over the
+    // G-buffer of what it covers in the late prepass.
     @if(NORMAL_PREPASS)
-    out.normal = vec4(in.world_normal * 0.5 + vec3(0.5), 1.0);
+    out.normal = vec4(in.world_normal * 0.5 + vec3(0.5), 0.0);
     // motion vectors if required
     @if(MOTION_VECTOR_PREPASS && MESHLET_MESH_MATERIAL_PASS)
     out.motion_vector = in.motion_vector;
