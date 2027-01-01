@@ -42,6 +42,7 @@ use bevy_render::batching::gpu_preprocessing::{
 use bevy_render::camera::{DirtySpecializations, PendingQueues};
 use bevy_render::diagnostic::RecordDiagnostics;
 use bevy_render::erased_render_asset::ErasedRenderAssets;
+use bevy_render::extract_component::ExtractComponent;
 use bevy_render::mesh::allocator::MeshSlabs;
 use bevy_render::occlusion_culling::{
     OcclusionCulling, OcclusionCullingSubview, OcclusionCullingSubviewEntities,
@@ -1023,6 +1024,16 @@ pub struct ViewLightEntities {
     pub lights: Vec<Entity>,
 }
 
+/// A camera that uses the directional lights' shadow maps of another camera, so that they are only drawn once.
+///
+/// For a camera that looks at the same place at the same time, like one that draws what a mirror shows. Whichever of the
+/// two comes first in the order of cameras draws the maps. Both have to see the same directional lights, no camera with
+/// shadow maps of its own may come between them, and the lights can't have [`OcclusionCulling`]. What lies outside the
+/// other camera's cascades is lit. There are no directional shadows while the other camera doesn't draw.
+#[derive(Component, ExtractComponent, Clone, Copy, Debug, PartialEq, Eq)]
+#[extract_app(RenderApp)]
+pub struct DirectionalShadowsOf(pub Entity);
+
 #[derive(Component)]
 pub struct ViewLightsUniformOffset {
     pub offset: u32,
@@ -1064,6 +1075,7 @@ pub fn prepare_lights(
             Has<NoIndirectDrawing>,
             Option<&AmbientLight>,
             Option<&MainPassResolutionOverride>,
+            Option<&DirectionalShadowsOf>,
         ),
         With<Camera3d>,
     >,
@@ -1449,6 +1461,7 @@ pub fn prepare_lights(
         _no_indirect_drawing,
         _maybe_ambient_override,
         _resolution_override,
+        _shadows_of,
     ) in sorted_cameras
         .0
         .iter()
@@ -1717,6 +1730,9 @@ pub fn prepare_lights(
         live_shadow_mapping_lights.insert(retained_view_entity);
     }
 
+    // A camera that was handled already and needs the shadow maps of one that wasn't.
+    let mut draws_shadows_of: Option<(Entity, Entity)> = None;
+
     // set up light data for each view
     for (
         entity,
@@ -1727,12 +1743,26 @@ pub fn prepare_lights(
         no_indirect_drawing,
         maybe_ambient_override,
         resolution_override,
+        shadows_of,
     ) in sorted_cameras
         .0
         .iter()
         .filter_map(|sorted_camera| views.get(sorted_camera.entity).ok())
     {
         live_views.insert(entity);
+
+        let shadows_of = shadows_of.map(|of| {
+            views
+                .iter()
+                .find(|view| view.1 == of.0)
+                .map(|view| view.0)
+        });
+        if let Some(Some(other)) = shadows_of
+            && !live_views.contains(&other)
+            && draws_shadows_of.is_none_or(|(_, of)| of != other)
+        {
+            draws_shadows_of = Some((entity, other));
+        }
 
         let view_layers = maybe_layers.unwrap_or_default();
         let mut view_lights = Vec::new();
@@ -1924,6 +1954,30 @@ pub fn prepare_lights(
                 continue;
             }
 
+            if let Some(other) = shadows_of {
+                if let Some(entities) = light_view_entities.remove(&entity) {
+                    despawn_entities(&mut commands, entities);
+                }
+                let Some(cascades) = other.and_then(|other| light.cascades.get(&other)) else {
+                    gpu_light.flags &= !DirectionalLightFlags::SHADOW_MAPS_ENABLED.bits();
+                    gpu_light.num_cascades = 0;
+                    continue;
+                };
+                for ((to, cascade), bound) in gpu_light
+                    .cascades
+                    .iter_mut()
+                    .zip(cascades)
+                    .zip(&light.cascade_shadow_config.bounds)
+                {
+                    *to = GpuDirectionalCascade {
+                        clip_from_world: cascade.clip_from_world,
+                        texel_size: cascade.texel_size,
+                        far_bound: *bound,
+                    };
+                }
+                continue;
+            }
+
             let cascades = light
                 .cascades
                 .get(&entity)
@@ -2100,6 +2154,13 @@ pub fn prepare_lights(
                 };
                 gpu_lights.n_rect_lights += 1;
             }
+        }
+
+        // Whoever draws the maps also finds their casters on the GPU.
+        if let Some((first, _)) = draws_shadows_of.take_if(|(_, of)| *of == entity) {
+            commands.entity(first).insert(ViewLightEntities {
+                lights: mem::take(&mut view_lights),
+            });
         }
 
         commands.entity(entity).insert((
