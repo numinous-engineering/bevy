@@ -401,6 +401,7 @@ fn apply_pbr_lighting(
     lighting_input.layers[LAYER_BASE].roughness = roughness;
     lighting_input.P = in.world_position.xyz;
     lighting_input.V = in.V;
+    lighting_input.irradiance_N = in.irradiance_N;
     lighting_input.diffuse_color = diffuse_color;
     lighting_input.metallic = metallic;
     lighting_input.F0_dielectric = calculate_F0_dielectric(reflectance);
@@ -710,7 +711,7 @@ fn apply_pbr_lighting(
     if (diffuse_indirect_coverage < 1.0) {
         let irradiance_volume_light = irradiance_volume::irradiance_volume_light(
             in.world_position.xyz,
-            in.N,
+            select(in.N, in.irradiance_N, any(in.irradiance_N != vec3(0.0))),
             &clusterable_object_index_ranges,
         );
         indirect_light += irradiance_volume_light.irradiance * diffuse_color * diffuse_occlusion;

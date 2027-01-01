@@ -108,6 +108,7 @@ fn compute_radiances(
     input: LayerLightingInput,
     clusterable_object_index_ranges: ptr<function, ClusterableObjectIndexRanges>,
     world_position: vec3<f32>,
+    irradiance_N: vec3<f32>,
     found_diffuse_indirect: bool,
 ) -> EnvironmentMapRadiances {
     // Unpack.
@@ -181,7 +182,7 @@ fn compute_radiances(
         if (enable_diffuse) {
             let irradiance_sample_dir = compute_cubemap_sample_dir(
                 world_position,
-                N,
+                irradiance_N,
                 query_result.light_from_world,
                 query_result.parallax_correction_bounds,
                 parallax_correct,
@@ -230,6 +231,7 @@ fn compute_radiances(
     input: LayerLightingInput,
     clusterable_object_index_ranges: ptr<function, ClusterableObjectIndexRanges>,
     world_position: vec3<f32>,
+    irradiance_N: vec3<f32>,
     found_diffuse_indirect: bool,
 ) -> EnvironmentMapRadiances {
     // Unpack.
@@ -263,7 +265,7 @@ fn compute_radiances(
         light_probes.view_environment_map_affects_lightmapped_mesh_diffuse;
 
     if (enable_diffuse) {
-        var irradiance_sample_dir = N;
+        var irradiance_sample_dir = irradiance_N;
         // Rotating the world space ray direction by the environment map light view rotation,
         // it is equivalent to rotating the environment cubemap itself.
         irradiance_sample_dir = quat_rotate(light_probes.view_rotation, irradiance_sample_dir);
@@ -317,6 +319,7 @@ fn environment_map_light_clearcoat(
         (*input).layers[LAYER_CLEARCOAT],
         clusterable_object_index_ranges,
         world_position,
+        (*input).layers[LAYER_CLEARCOAT].N,
         found_diffuse_indirect,
     );
 
@@ -359,6 +362,8 @@ fn environment_map_light(
     let F0_dielectric = (*input).F0_dielectric;
     let F0_metallic = (*input).F0_metallic;
     let world_position = (*input).P;
+    let N = (*input).layers[LAYER_BASE].N;
+    let irradiance_N = select(N, (*input).irradiance_N, any((*input).irradiance_N != vec3(0.0)));
 
     var out: EnvironmentMapLight;
 
@@ -366,6 +371,7 @@ fn environment_map_light(
         (*input).layers[LAYER_BASE],
         clusterable_object_index_ranges,
         world_position,
+        irradiance_N,
         found_diffuse_indirect,
     );
 

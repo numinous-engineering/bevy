@@ -72,6 +72,10 @@ struct LightingInput {
     /// The vector to the view.
     V: vec3<f32>,
 
+    /// The normal that indirect diffuse light falls on, or zero for the base
+    /// layer's `N`.
+    irradiance_N: vec3<f32>,
+
     /// The diffuse color of the material.
     diffuse_color: vec3<f32>,
 

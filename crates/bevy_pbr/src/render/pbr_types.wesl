@@ -106,6 +106,9 @@ struct PbrInput {
     world_normal: vec3<f32>,
     /// Normalized normal-mapped world normal used for lighting
     N: vec3<f32>,
+    /// Normalized world normal that indirect diffuse light falls on, where that isn't `N`: one that leaves out detail too
+    /// fine for the light probes to know what it faces. Zero takes `N`. Deferred materials always take `N`.
+    irradiance_N: vec3<f32>,
     /// Normalized view vector in world space, pointing from the fragment world position toward the
     /// view world position
     V: vec3<f32>,
