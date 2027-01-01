@@ -120,6 +120,12 @@ pub struct EnvironmentMapLight {
     /// See also <https://google.github.io/filament/Filament.md.html#lighting/imagebasedlights/iblunit>.
     pub intensity: f32,
 
+    /// Multiplies `intensity` for the diffuse light alone, so a scene can be filled with more light than its
+    /// surroundings give without its reflections growing brighter than what they mirror.
+    ///
+    /// Note: This only has an effect if attached to a view.
+    pub diffuse_scale: f32,
+
     /// World space rotation applied to the environment light cubemaps.
     /// This is useful for users who require a different axis, such as the Z-axis, to serve
     /// as the vertical axis.
@@ -218,6 +224,7 @@ impl Default for EnvironmentMapLight {
             diffuse_map: Handle::default(),
             specular_map: Handle::default(),
             intensity: 0.0,
+            diffuse_scale: 1.0,
             rotation: Quat::IDENTITY,
             affects_lightmapped_mesh_diffuse: true,
         }
@@ -274,6 +281,9 @@ pub struct GeneratedEnvironmentMapLight {
     /// component. Expressed in cd/m² (candela per square meter).
     pub intensity: f32,
 
+    /// See [`EnvironmentMapLight::diffuse_scale`].
+    pub diffuse_scale: f32,
+
     /// World-space rotation applied to the cubemap.
     pub rotation: Quat,
 
@@ -287,6 +297,7 @@ impl Default for GeneratedEnvironmentMapLight {
         GeneratedEnvironmentMapLight {
             environment_map: Handle::default(),
             intensity: 0.0,
+            diffuse_scale: 1.0,
             rotation: Quat::IDENTITY,
             affects_lightmapped_mesh_diffuse: true,
         }
@@ -310,6 +321,8 @@ pub struct AtmosphereEnvironmentMapLight {
     /// The default is `1.0` so that the generated environment lighting matches
     /// the light intensity of the atmosphere in the scene.
     pub intensity: f32,
+    /// See [`EnvironmentMapLight::diffuse_scale`].
+    pub diffuse_scale: f32,
     /// Whether the diffuse contribution should affect meshes that already have lightmaps.
     pub affects_lightmapped_mesh_diffuse: bool,
     /// Cubemap resolution in pixels (must be a power-of-two).
@@ -320,6 +333,7 @@ impl Default for AtmosphereEnvironmentMapLight {
     fn default() -> Self {
         Self {
             intensity: 1.0,
+            diffuse_scale: 1.0,
             affects_lightmapped_mesh_diffuse: true,
             size: UVec2::new(128, 128),
         }

@@ -151,6 +151,9 @@ pub struct LightProbesUniform {
     /// See the comment in [`EnvironmentMapLight`] for details.
     intensity_for_view: f32,
 
+    /// Multiplies [`Self::intensity_for_view`] for the diffuse light alone.
+    diffuse_scale_for_view: f32,
+
     /// Whether the environment map attached to the view affects the diffuse
     /// lighting for lightmapped meshes.
     ///
@@ -529,6 +532,8 @@ fn upload_light_probes(
                 Some(view_light_probe_info) => view_light_probe_info.intensity,
                 None => 1.0,
             },
+            diffuse_scale_for_view: maybe_view_light_probe_info
+                .map_or(1.0, |view_light_probe_info| view_light_probe_info.diffuse_scale),
             view_environment_map_affects_lightmapped_mesh_diffuse: match maybe_view_light_probe_info
             {
                 Some(view_light_probe_info) => {
@@ -579,6 +584,7 @@ impl Default for LightProbesUniform {
             view_cubemap_index: -1,
             smallest_specular_mip_level_for_view: 0,
             intensity_for_view: 1.0,
+            diffuse_scale_for_view: 1.0,
             view_environment_map_affects_lightmapped_mesh_diffuse: 1,
             view_rotation: Quat::IDENTITY.into(),
         }

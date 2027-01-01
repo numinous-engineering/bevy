@@ -178,6 +178,8 @@ struct LightProbes {
     view_rotation: vec4<f32>,
     /// The intensity of the environment map associated with the view.
     intensity_for_view: f32,
+    /// Multiplies `intensity_for_view` for the diffuse light alone.
+    diffuse_scale_for_view: f32,
     /// Whether the environment map attached to the view affects the diffuse
     /// lighting for lightmapped meshes.
     view_environment_map_affects_lightmapped_mesh_diffuse: u32,

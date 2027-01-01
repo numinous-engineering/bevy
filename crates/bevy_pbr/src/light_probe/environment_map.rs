@@ -132,6 +132,8 @@ pub struct EnvironmentMapViewLightProbeInfo {
     /// The scale factor applied to the diffuse and specular light in the
     /// cubemap. This is in units of cd/m² (candela per square meter).
     pub(crate) intensity: f32,
+    /// Multiplies the intensity for the diffuse light alone.
+    pub(crate) diffuse_scale: f32,
     /// Whether this lightmap affects the diffuse lighting of lightmapped
     /// meshes.
     pub(crate) affects_lightmapped_mesh_diffuse: bool,
@@ -294,6 +296,7 @@ impl LightProbeComponent for EnvironmentMapLight {
             diffuse_map: diffuse_map_handle,
             specular_map: specular_map_handle,
             intensity,
+            diffuse_scale,
             affects_lightmapped_mesh_diffuse,
             rotation,
             ..
@@ -314,6 +317,7 @@ impl LightProbeComponent for EnvironmentMapLight {
                     smallest_specular_mip_level: specular_map.texture_descriptor.mip_level_count
                         - 1,
                     intensity: *intensity,
+                    diffuse_scale: *diffuse_scale,
                     affects_lightmapped_mesh_diffuse: *affects_lightmapped_mesh_diffuse,
                     rotation: *rotation,
                 });
@@ -345,6 +349,7 @@ impl Default for EnvironmentMapViewLightProbeInfo {
             cubemap_index: -1,
             smallest_specular_mip_level: 0,
             intensity: 1.0,
+            diffuse_scale: 1.0,
             affects_lightmapped_mesh_diffuse: true,
             rotation: Quat::IDENTITY,
         }

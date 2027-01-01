@@ -284,6 +284,7 @@ pub fn on_insert_atmosphere_environment_map_light(
         GeneratedEnvironmentMapLight {
             environment_map: environment_handle,
             intensity: env_map_light.intensity,
+            diffuse_scale: env_map_light.diffuse_scale,
             rotation: Quat::IDENTITY,
             affects_lightmapped_mesh_diffuse: env_map_light.affects_lightmapped_mesh_diffuse,
         },

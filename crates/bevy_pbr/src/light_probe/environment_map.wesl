@@ -17,7 +17,12 @@ struct EnvironmentMapLight {
 };
 
 struct EnvironmentMapRadiances {
+    /// The light falling on the surface, for its diffuse part. It includes the
+    /// view's `diffuse_scale`.
     irradiance: vec3<f32>,
+    /// The same without `diffuse_scale`, for light that a rough specular
+    /// surface scatters more than once.
+    specular_irradiance: vec3<f32>,
     radiance: vec3<f32>,
 }
 
@@ -123,11 +128,13 @@ fn compute_radiances(
 
     var total_weight = 0.0;
     radiances.irradiance = vec3(0.0);
+    radiances.specular_irradiance = vec3(0.0);
     radiances.radiance = vec3(0.0);
 
     while (true) {
         var query_result = light_probe_iterator_next(&iterator);
         var view_rotation = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        var diffuse_scale = 1.0;
 
         // If we reached the end of the light probe list, and we didn't find
         // enough reflection probes to reach a weight of 1.0, use the view
@@ -136,6 +143,7 @@ fn compute_radiances(
         if (query_result.texture_index < 0 && total_weight < 0.9999) {
             query_result.texture_index = light_probes.view_cubemap_index;
             query_result.intensity = light_probes.intensity_for_view;
+            diffuse_scale = light_probes.diffuse_scale_for_view;
             view_rotation = light_probes.view_rotation;
             query_result.light_from_world = mat4x4(
                 vec4(1.0, 0.0, 0.0, 0.0),
@@ -179,11 +187,13 @@ fn compute_radiances(
                 parallax_correct,
                 view_rotation,
             );
-            radiances.irradiance += textureSampleLevel(
+            let irradiance = textureSampleLevel(
                 bindings::diffuse_environment_maps[query_result.texture_index],
                 bindings::environment_map_sampler,
                 irradiance_sample_dir,
                 0.0).rgb * query_result.intensity * query_result.weight;
+            radiances.irradiance += irradiance * diffuse_scale;
+            radiances.specular_irradiance += irradiance;
         }
 
         var radiance_sample_dir = radiance_sample_direction(N, R, roughness);
@@ -207,6 +217,7 @@ fn compute_radiances(
 
     if (total_weight != 0.0) {
         radiances.irradiance /= total_weight;
+        radiances.specular_irradiance /= total_weight;
         radiances.radiance /= total_weight;
     }
 
@@ -232,6 +243,7 @@ fn compute_radiances(
     // If we have no light probe, bail.
     if (light_probes.view_cubemap_index < 0) {
         radiances.irradiance = vec3(0.0);
+        radiances.specular_irradiance = vec3(0.0);
         radiances.radiance = vec3(0.0);
         return radiances;
     }
@@ -257,11 +269,12 @@ fn compute_radiances(
         irradiance_sample_dir = quat_rotate(light_probes.view_rotation, irradiance_sample_dir);
         // Cube maps are left-handed so we negate the z coordinate.
         irradiance_sample_dir.z = -irradiance_sample_dir.z;
-        radiances.irradiance = textureSampleLevel(
+        radiances.specular_irradiance = textureSampleLevel(
             bindings::diffuse_environment_map,
             bindings::environment_map_sampler,
             irradiance_sample_dir,
             0.0).rgb * intensity;
+        radiances.irradiance = radiances.specular_irradiance * light_probes.diffuse_scale_for_view;
     }
 
     var radiance_sample_dir = radiance_sample_direction(N, R, roughness);
@@ -380,7 +393,7 @@ fn environment_map_light(
     let kD = diffuse_color * ms_dielectric.Edss;
 
     if (!found_diffuse_indirect) {
-        out.diffuse = (FmsEms + kD) * radiances.irradiance;
+        out.diffuse = FmsEms * radiances.specular_irradiance + kD * radiances.irradiance;
     } else {
         out.diffuse = vec3(0.0);
     }
