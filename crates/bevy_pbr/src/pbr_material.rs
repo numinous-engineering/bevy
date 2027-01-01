@@ -416,6 +416,13 @@ pub struct StandardMaterial {
     #[dependency]
     pub normal_map_texture: Option<Handle<Image>>,
 
+    /// How strongly the [`StandardMaterial::normal_map_texture`] leans the surface. The X and Y of each of its normals
+    /// are multiplied by this, as glTF's `normalTexture.scale`: 0 leaves the surface flat, and 1, the default, takes the
+    /// map as it is.
+    ///
+    /// The [`StandardMaterial::clearcoat_normal_texture`] has a strength of its own in glTF, which isn't read.
+    pub normal_map_scale: f32,
+
     /// Normal map textures authored for DirectX have their y-component flipped. Set this to flip
     /// it to right-handed conventions.
     pub flip_normal_map_y: bool,
@@ -899,6 +906,7 @@ impl Default for StandardMaterial {
             occlusion_texture: None,
             normal_map_channel: UvChannel::Uv0,
             normal_map_texture: None,
+            normal_map_scale: 1.0,
             #[cfg(feature = "pbr_specular_textures")]
             specular_channel: UvChannel::Uv0,
             #[cfg(feature = "pbr_specular_textures")]
@@ -1074,6 +1082,8 @@ pub struct StandardMaterialUniform {
     /// Using [`ParallaxMappingMethod::Relief`], how many additional
     /// steps to use at most to find the depth value.
     pub max_relief_mapping_search_steps: u32,
+    /// What the X and Y of the normal map's normals are multiplied by.
+    pub normal_map_scale: f32,
     /// ID for specifying which deferred lighting pass should be used for rendering this material, if any.
     pub deferred_lighting_pass_id: u32,
 }
@@ -1241,6 +1251,7 @@ impl AsBindGroupShaderType<StandardMaterialUniform> for StandardMaterial {
             max_parallax_layer_count: self.max_parallax_layer_count,
             lightmap_exposure: self.lightmap_exposure,
             max_relief_mapping_search_steps: self.parallax_mapping_method.max_steps(),
+            normal_map_scale: self.normal_map_scale,
             deferred_lighting_pass_id: self.deferred_lighting_pass_id as u32,
             uv_transform: self.uv_transform.into(),
         }
