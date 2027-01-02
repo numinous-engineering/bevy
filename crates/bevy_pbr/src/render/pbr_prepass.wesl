@@ -125,12 +125,19 @@ fn fragment(
             ).rgb;
         let TBN = pbr_functions::calculate_tbn_mikktspace(normal, in.world_tangent);
 
+@if(BINDLESS)
+        let normal_map_scale =
+            pbr_bindings::material_array[material_indices[slot].material].normal_map_scale;
+@else
+        let normal_map_scale = pbr_bindings::material.normal_map_scale;
+
         normal = pbr_functions::apply_normal_mapping(
             flags,
             TBN,
             double_sided,
             is_logically_front,
             Nt,
+            normal_map_scale,
         );
 
 }

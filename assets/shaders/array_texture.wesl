@@ -51,6 +51,7 @@ fn fragment(
         double_sided,
         is_front,
         Nt,
+        pbr_input.material.normal_map_scale,
     );
 }
 

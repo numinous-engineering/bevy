@@ -575,12 +575,19 @@ pbr_input.material.uv_transform = uv_transform;
         @else
         let Nt = textureSampleBias(texture, sampler_, coords, bias.mip_bias).rgb;
 
+        @if(BINDLESS)
+        let normal_map_scale =
+            pbr_bindings::material_array[material_indices[slot].material].normal_map_scale;
+        @else
+        let normal_map_scale = pbr_bindings::material.normal_map_scale;
+
         pbr_input.N = pbr_functions::apply_normal_mapping(
             flags,
             TBN,
             double_sided,
             is_logically_front,
             Nt,
+            normal_map_scale,
         );
 
 }
@@ -616,6 +623,7 @@ pbr_input.material.uv_transform = uv_transform;
             double_sided,
             is_logically_front,
             clearcoat_Nt,
+            1.0,
         );
 
 }
