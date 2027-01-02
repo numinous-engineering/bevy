@@ -297,7 +297,8 @@ fn fetch_masked_directional_shadow(
     view_z: f32,
     frag_coord_xy: vec2<f32>,
 ) -> f32 {
-    let mask = textureLoad(view_bindings::directional_shadow_mask, vec2<i32>(frag_coord_xy), 0).rg;
+    let pixel = vec2<i32>(frag_coord_xy - view_bindings::view.main_pass_viewport.xy);
+    let mask = textureLoad(view_bindings::directional_shadow_mask, pixel, 0).rg;
     let lit = 1.0 - mask.r;
     if (lit <= 0.0) {
         return 0.0;

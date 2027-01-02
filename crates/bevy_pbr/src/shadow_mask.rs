@@ -6,7 +6,8 @@
 //! with its shadow maps on the view's opaque surfaces. Blended surfaces, the volumetric fog and views without a mask keep
 //! the maps alone.
 //!
-//! A mask's texture has the size of the view's prepass textures. Its two first channels say, for each pixel:
+//! A mask's texture covers the part of the view that its main pass draws, `main_pass_viewport`, and starts at that part's
+//! top left corner. Its two first channels say, for each pixel:
 //!
 //! - red: the share of the light that is blocked, 0 to 1. The light takes the darker of this and its shadow maps, never
 //!   both, so a caster that is in both casts one shadow.
