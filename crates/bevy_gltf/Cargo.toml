@@ -17,7 +17,7 @@ pbr_specular_textures = []
 [dependencies]
 # bevy
 #
-# Fork (`phase-shift/compat-0.20.1`): the sibling crates are version-only, as in `bevy_pbr`, so a workspace can patch
+# Fork (`goe/compat-0.20.1`): the sibling crates are version-only, as in `bevy_pbr`, so a workspace can patch
 # just this crate.
 bevy_animation = { version = "0.20.1", optional = true, features = [
   "bevy_mesh",

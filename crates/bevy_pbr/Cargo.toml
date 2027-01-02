@@ -38,7 +38,7 @@ meshlet_processor = [
 [dependencies]
 # bevy
 #
-# Fork (posthuman-resource/bevy, `phase-shift/compat-0.20.1`): the sibling
+# Fork (posthuman-resource/bevy, `goe/compat-0.20.1`): the sibling
 # crates are version-only, with no `path`, so a workspace that patches just
 # this crate (`[patch.crates-io] bevy_pbr = { path = ... }`) gets every other
 # Bevy crate from crates.io instead of a second, path-sourced copy of each.
