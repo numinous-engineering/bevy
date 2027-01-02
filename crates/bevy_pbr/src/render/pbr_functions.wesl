@@ -191,7 +191,9 @@ fn apply_normal_mapping(
     if (standard_material_flags & pbr_types::STANDARD_MATERIAL_FLAGS_TWO_COMPONENT_NORMAL_MAP) != 0u {
         // Only use the xy components and derive z for 2-component normal maps.
         Nt = vec3<f32>(Nt.rg * 2.0 - 1.0, 0.0);
-        Nt.z = sqrt(1.0 - Nt.x * Nt.x - Nt.y * Nt.y);
+        // A compressed map can hold a normal a little longer than 1. Z stays above 0, so that one drawn at scale 0 has a
+        // direction too.
+        Nt.z = sqrt(max(1.0 - Nt.x * Nt.x - Nt.y * Nt.y, 1e-6));
     } else {
         Nt = Nt * 2.0 - 1.0;
     }
