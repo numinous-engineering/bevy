@@ -179,6 +179,7 @@ bitflags::bitflags! {
         const VOLUMETRIC                        = 1 << 1;
         const AFFECTS_LIGHTMAPPED_MESH_DIFFUSE  = 1 << 2;
         const CONTACT_SHADOWS_ENABLED           = 1 << 3;
+        const SHADOW_MASK                       = 1 << 4;
         const NONE                              = 0;
         const UNINITIALIZED                     = 0xFFFF;
     }
@@ -1116,10 +1117,11 @@ pub fn prepare_lights(
         Query<&mut DirectionalLightViewEntities>,
     ),
     sorted_cameras: Res<SortedCameras>,
-    (gpu_preprocessing_support, decals, enclosures): (
+    (gpu_preprocessing_support, decals, enclosures, shadow_mask_light): (
         Res<GpuPreprocessingSupport>,
         Option<Res<RenderClusteredDecals>>,
         Res<RenderLightEnclosures>,
+        Res<DirectionalShadowMaskLight>,
     ),
     (existing_shadow_views, mut light_key_cache, mut specialized_shadow_material_pipeline_cache): (
         Query<&ShadowView>,
@@ -1776,7 +1778,7 @@ pub fn prepare_lights(
             .enumerate()
             .take(MAX_DIRECTIONAL_LIGHTS)
         {
-            let light = directional_lights.get(*light_entity).unwrap().2;
+            let (_, main_entity, light, _) = directional_lights.get(*light_entity).unwrap();
 
             num_directional_lights_for_this_view += 1;
 
@@ -1809,6 +1811,10 @@ pub fn prepare_lights(
 
             if light.contact_shadows_enabled {
                 flags |= DirectionalLightFlags::CONTACT_SHADOWS_ENABLED;
+            }
+
+            if shadow_mask_light.0 == Some(*main_entity) {
+                flags |= DirectionalLightFlags::SHADOW_MASK;
             }
 
             if light.affects_lightmapped_mesh_diffuse {

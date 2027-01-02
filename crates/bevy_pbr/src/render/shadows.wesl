@@ -260,6 +260,61 @@ fn fetch_directional_shadow(
     return shadow;
 }
 
+// The shadow maps past `distance` metres from a point towards the light: whatever is nearer casts nothing here. Returns
+// -1.0 where no cascade holds that point.
+@if(DIRECTIONAL_SHADOW_MASK)
+fn fetch_directional_shadow_beyond(
+    light_id: u32,
+    frag_position: vec3<f32>,
+    distance: f32,
+    view_z: f32,
+    frag_coord_xy: vec2<f32>,
+) -> f32 {
+    let light = &view_bindings::lights.directional_lights[light_id];
+    let from_here = vec4<f32>(frag_position + distance * (*light).direction_to_light.xyz, 1.0);
+    for (var i = get_cascade_index(light_id, view_z); i < (*light).num_cascades; i = i + 1u) {
+        let light_local = world_to_directional_light_local(light_id, i, from_here);
+        if (light_local.w > 0.0) {
+            return sample_shadow_map(
+                light_local.xy,
+                light_local.z,
+                i32((*light).depth_texture_base_index + i),
+                frag_coord_xy,
+                (*light).cascades[i].texel_size,
+            );
+        }
+    }
+    return -1.0;
+}
+
+// The shadow maps and the view's shadow mask together (`shadow_mask.rs` says what the mask holds). The darker of them
+// counts and never their product, because most casters are in both.
+@if(DIRECTIONAL_SHADOW_MASK)
+fn fetch_masked_directional_shadow(
+    light_id: u32,
+    frag_position: vec4<f32>,
+    surface_normal: vec3<f32>,
+    view_z: f32,
+    frag_coord_xy: vec2<f32>,
+) -> f32 {
+    let mask = textureLoad(view_bindings::directional_shadow_mask, vec2<i32>(frag_coord_xy), 0).rg;
+    let lit = 1.0 - mask.r;
+    if (lit <= 0.0) {
+        return 0.0;
+    }
+    if (mask.g > 0.0) {
+        let beyond = fetch_directional_shadow_beyond(light_id, frag_position.xyz, mask.g, view_z, frag_coord_xy);
+        if (beyond >= 0.0) {
+            return min(lit, beyond);
+        }
+    }
+    let mapped = fetch_directional_shadow(light_id, frag_position, surface_normal, view_z, frag_coord_xy);
+    if (mask.g < 0.0) {
+        return min(lit, smoothstep(0.0, 0.3, mapped));
+    }
+    return min(lit, mapped);
+}
+
 fn cascade_debug_visualization(
     output_color: vec3<f32>,
     light_id: u32,

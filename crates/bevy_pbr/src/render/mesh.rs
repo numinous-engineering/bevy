@@ -1,4 +1,5 @@
 use crate::contact_shadows::ContactShadows;
+use crate::shadow_mask::DirectionalShadowMask;
 use crate::{resources::prepare_atmosphere_buffers, skin::skin_uniforms_from_world};
 use alloc::sync::Arc;
 use bevy_asset::uuid::Uuid;
@@ -387,6 +388,7 @@ pub fn check_views_need_specialization(
             Has<ExtractedAtmosphere>,
             Has<ScreenSpaceReflectionsUniform>,
             Has<ContactShadows>,
+            Has<DirectionalShadowMask>,
         ),
     )>,
     mut seen_views: Local<HashSet<RetainedViewEntity>>,
@@ -406,7 +408,7 @@ pub fn check_views_need_specialization(
         projection,
         distance_fog,
         (has_environment_maps, has_irradiance_volumes),
-        (has_oit, has_atmosphere, has_ssr, has_contact_shadows),
+        (has_oit, has_atmosphere, has_ssr, has_contact_shadows, has_shadow_mask),
     ) in views.iter_mut()
     {
         seen_views.insert(view.retained_view_entity);
@@ -456,6 +458,10 @@ pub fn check_views_need_specialization(
 
         if has_contact_shadows {
             view_key |= MeshPipelineKey::CONTACT_SHADOWS;
+        }
+
+        if has_shadow_mask {
+            view_key |= MeshPipelineKey::DIRECTIONAL_SHADOW_MASK;
         }
 
         if view.invert_culling {
@@ -3135,7 +3141,8 @@ bitflags::bitflags! {
         const INVERT_CULLING                    = 1 << 22;
         const PREPASS_READS_MATERIAL            = 1 << 23;
         const CONTACT_SHADOWS                   = 1 << 24;
-        const LAST_FLAG                         = Self::CONTACT_SHADOWS.bits();
+        const DIRECTIONAL_SHADOW_MASK           = 1 << 25;
+        const LAST_FLAG                         = Self::DIRECTIONAL_SHADOW_MASK.bits();
 
         const ALL_PREPASS_BITS                  = Self::DEPTH_PREPASS.bits()
                                                 | Self::NORMAL_PREPASS.bits()
@@ -3593,6 +3600,11 @@ impl SpecializedMeshPipeline for MeshPipeline {
         // Transparent meshes don't contribute to the depth prepass, so SSAO should not be applied.
         if key.contains(MeshPipelineKey::SCREEN_SPACE_AMBIENT_OCCLUSION) && depth_write_enabled {
             shader_defs.push("SCREEN_SPACE_AMBIENT_OCCLUSION".into());
+        }
+
+        // The mask is made from the depth prepass too.
+        if key.contains(MeshPipelineKey::DIRECTIONAL_SHADOW_MASK) && depth_write_enabled {
+            shader_defs.push("DIRECTIONAL_SHADOW_MASK".into());
         }
 
         if key.contains(MeshPipelineKey::MOTION_VECTOR_PREPASS) {

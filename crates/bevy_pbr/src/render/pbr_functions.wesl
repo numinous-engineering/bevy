@@ -615,9 +615,19 @@ fn apply_pbr_lighting(
         @else   // LIGHTMAP
         let enable_diffuse = true;
 
+        @if(DIRECTIONAL_SHADOW_MASK)
+        let masked = ((*light).flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOW_MASK_BIT) != 0u;
+
         var shadow: f32 = 1.0;
         if ((in.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u
                 && (view_bindings::lights.directional_lights[i].flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u) {
+            @if(DIRECTIONAL_SHADOW_MASK)
+            if masked {
+                shadow = shadows::fetch_masked_directional_shadow(i, in.world_position, in.world_normal, view_z, in.frag_coord.xy);
+            } else {
+                shadow = shadows::fetch_directional_shadow(i, in.world_position, in.world_normal, view_z, in.frag_coord.xy);
+            }
+            @else
             shadow = shadows::fetch_directional_shadow(i, in.world_position, in.world_normal, view_z, in.frag_coord.xy);
             shadow *= in.directional_shadow_factor;
         }
@@ -627,7 +637,12 @@ fn apply_pbr_lighting(
                 (view_bindings::lights.directional_lights[i].flags &
                     mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT) != 0u {
             let L = view_bindings::lights.directional_lights[i].direction_to_light;
-            shadow *= calculate_contact_shadow(in.world_position.xyz, in.frag_coord.xy, L, contact_shadow_steps);
+            let contact = calculate_contact_shadow(in.world_position.xyz, in.frag_coord.xy, L, contact_shadow_steps);
+            // What is close enough for a contact shadow is in the mask as well.
+            @if(DIRECTIONAL_SHADOW_MASK)
+            shadow = select(shadow * contact, min(shadow, contact), masked);
+            @else
+            shadow *= contact;
         }
 
         var light_contrib = lighting::directional_light(i, &lighting_input, enable_diffuse);
