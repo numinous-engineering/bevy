@@ -53,7 +53,10 @@ pub struct EnclosureCell {
 pub struct EnclosureOpening {
     /// The middle of the hole.
     pub center: Vec3,
-    /// From the middle to the middle of two adjoining edges.
+    /// From the middle to the middle of two adjoining edges. Their cross product
+    /// points out of the shell. Surfaces right beside the hole count as outside
+    /// if they are beyond it, even where the edge of the cells runs a little
+    /// further out.
     pub half_extents: [Vec3; 2],
     /// The share of the light that gets through.
     pub transmission: f32,

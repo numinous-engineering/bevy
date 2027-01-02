@@ -496,7 +496,7 @@ fn apply_pbr_lighting(
             shadow *= calculate_contact_shadow(in.world_position.xyz, in.frag_coord.xy, L, contact_shadow_steps);
         }
 
-        shadow *= enclosed_light_visibility(light_id, in.world_position.xyz, in.world_normal);
+        shadow *= enclosed_light_visibility(light_id, in.world_position.xyz, in.N);
 
         let light_contrib = lighting::point_light(light_id, &lighting_input, enable_diffuse, true);
         direct_light += light_contrib * shadow;
@@ -518,7 +518,7 @@ fn apply_pbr_lighting(
         }
 
         transmitted_shadow *= enclosed_light_visibility(
-            light_id, diffuse_transmissive_lobe_world_position.xyz, -in.world_normal);
+            light_id, diffuse_transmissive_lobe_world_position.xyz, -in.N);
 
         let transmitted_light_contrib =
             lighting::point_light(light_id, &transmissive_lighting_input, enable_diffuse, true);
@@ -562,7 +562,7 @@ fn apply_pbr_lighting(
             shadow *= calculate_contact_shadow(in.world_position.xyz, in.frag_coord.xy, L, contact_shadow_steps);
         }
 
-        shadow *= enclosed_light_visibility(light_id, in.world_position.xyz, in.world_normal);
+        shadow *= enclosed_light_visibility(light_id, in.world_position.xyz, in.N);
 
         let light_contrib = lighting::spot_light(light_id, &lighting_input, enable_diffuse);
         direct_light += light_contrib * shadow;
@@ -590,7 +590,7 @@ fn apply_pbr_lighting(
         }
 
         transmitted_shadow *= enclosed_light_visibility(
-            light_id, diffuse_transmissive_lobe_world_position.xyz, -in.world_normal);
+            light_id, diffuse_transmissive_lobe_world_position.xyz, -in.N);
 
         let transmitted_light_contrib =
             lighting::spot_light(light_id, &transmissive_lighting_input, enable_diffuse);

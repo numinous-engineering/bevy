@@ -27,9 +27,9 @@ fn to_enclosure(place: u32, world_position: vec3<f32>) -> vec3<f32> {
 fn depth_in_enclosure(place: u32, world_position: vec3<f32>, N: vec3<f32>) -> f32 {
     let header = light_enclosures[place + 3u];
     let p = to_enclosure(place, world_position + N * header.w);
-    let end = place + 4u + 3u * u32(header.x);
+    let first_opening = place + 4u + 3u * u32(header.x);
     var depth = -1.0;
-    for (var cell = place + 4u; cell < end; cell += 3u) {
+    for (var cell = place + 4u; cell < first_opening; cell += 3u) {
         let at = p - light_enclosures[cell].xyz;
         let half_size = light_enclosures[cell + 1u].xyz;
         if (abs(at.y) > half_size.y) {
@@ -44,6 +44,23 @@ fn depth_in_enclosure(place: u32, world_position: vec3<f32>, N: vec3<f32>) -> f3
         let arcs = select(vec4(min(sides.x, sides.y)), radii - sqrt(x * x + z * z),
             (x > vec4(0.0)) & (z > vec4(0.0)));
         depth = max(depth, min(min(arcs.x, arcs.y), min(arcs.z, arcs.w)));
+    }
+
+    // A pane may sit a little to either side of the edge of the cells. Beside it,
+    // as on the bars of a window, it says what is outside.
+    if (abs(depth) < 0.25 * header.w) {
+        let surface = to_enclosure(place, world_position);
+        let end = first_opening + 4u * u32(header.y);
+        for (var opening = first_opening; opening < end; opening += 4u) {
+            let at = surface - light_enclosures[opening].xyz;
+            let u = light_enclosures[opening + 1u];
+            let v = light_enclosures[opening + 2u];
+            let beyond = abs(vec2(dot(at, u.xyz), dot(at, v.xyz))) - vec2(u.w, v.w);
+            let out = dot(at, cross(u.xyz, v.xyz));
+            if (max(max(beyond.x, beyond.y), abs(out)) < 0.5 * header.w) {
+                return -out;
+            }
+        }
     }
     return depth;
 }
@@ -89,9 +106,12 @@ fn enclosed_light_visibility(light_id: u32, world_position: vec3<f32>, N: vec3<f
         let u = light_enclosures[opening + 1u];
         let v = light_enclosures[opening + 2u];
         let normal = cross(u.xyz, v.xyz);
-        let along = dot(center.xyz - start, normal) / dot(ray, normal);
-        // False as well if the ray runs along the opening.
-        if (!(along > 0.0 && along < 1.0)) {
+        let across = dot(ray, normal);
+        if (abs(across) < 1e-5) {
+            continue;
+        }
+        let along = dot(center.xyz - start, normal) / across;
+        if (along <= 0.0 || along >= 1.0) {
             continue;
         }
         let hit = start + ray * along - center.xyz;
