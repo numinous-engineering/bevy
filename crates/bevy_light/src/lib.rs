@@ -34,6 +34,8 @@ mod ambient_light;
 pub use ambient_light::{AmbientLight, GlobalAmbientLight};
 use bevy_camera::visibility::SetViewVisibility;
 
+mod enclosure;
+pub use enclosure::{Enclosed, EnclosureCell, EnclosureOpening, LightEnclosure};
 mod probe;
 pub use probe::{
     automatically_add_parallax_correction_components, AtmosphereEnvironmentMapLight,

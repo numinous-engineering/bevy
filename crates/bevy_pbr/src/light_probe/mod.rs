@@ -39,6 +39,7 @@ use core::{any::TypeId, hash::Hash, ops::Deref};
 use crate::{
     extract_clusters_for_cpu_clustering, generate::EnvironmentMapGenerationPlugin,
     gpu::extract_clusters_for_gpu_clustering, light_probe::environment_map::EnvironmentMapIds,
+    ExtractLightEnclosures, RenderLightEnclosures,
 };
 
 pub mod environment_map;
@@ -112,7 +113,7 @@ struct RenderLightProbe {
     texture_index: i32,
 
     /// Various flags associated with the light probe: the bit value of
-    /// [`RenderLightProbeFlags`].
+    /// [`RenderLightProbeFlags`], and [`RenderLightEnclosures::flags`].
     flags: u32,
 }
 
@@ -219,6 +220,9 @@ where
 
     // Various flags associated with the light probe.
     flags: RenderLightProbeFlags,
+
+    // What to add to the flags for the shell that keeps this light probe in.
+    enclosure_flags: u32,
 
     // The IDs of all assets associated with this light probe.
     //
@@ -389,12 +393,14 @@ impl Plugin for LightProbePlugin {
             .add_systems(
                 ExtractSchedule,
                 gather_light_probes::<EnvironmentMapLight>
+                    .after(ExtractLightEnclosures)
                     .before(extract_clusters_for_cpu_clustering)
                     .before(extract_clusters_for_gpu_clustering),
             )
             .add_systems(
                 ExtractSchedule,
                 gather_light_probes::<IrradianceVolume>
+                    .after(ExtractLightEnclosures)
                     .before(extract_clusters_for_cpu_clustering)
                     .before(extract_clusters_for_gpu_clustering),
             )
@@ -409,6 +415,7 @@ impl Plugin for LightProbePlugin {
 /// to views, performing frustum culling and distance sorting in the process.
 fn gather_light_probes<C>(
     image_assets: Res<RenderAssets<GpuImage>>,
+    enclosures: Res<RenderLightEnclosures>,
     light_probe_query: Extract<Query<(Entity, &GlobalTransform, &LightProbe, &C, C::QueryData)>>,
     view_query: Extract<
         Query<(RenderEntity, &GlobalTransform, &VisibleEntities, Option<&C>), With<Camera3d>>,
@@ -432,7 +439,9 @@ fn gather_light_probes<C>(
             // probes to `view_light_probe_info` so that they don't waste
             // space in the GPU light probe buffer, which has a limited
             // size.
-            if let Some(light_probe_info) = LightProbeInfo::new(query_row, &image_assets) {
+            if let Some(light_probe_info) =
+                LightProbeInfo::new(query_row, &image_assets, &enclosures)
+            {
                 view_light_probe_info.push(light_probe_info);
             }
         }
@@ -601,6 +610,7 @@ where
             <C::QueryData as QueryData>::Item<'_, '_>,
         ),
         image_assets: &RenderAssets<GpuImage>,
+        enclosures: &RenderLightEnclosures,
     ) -> Option<LightProbeInfo<C>> {
         let world_from_light =
             environment_map.get_world_from_light_matrix(&light_probe_transform.affine());
@@ -621,6 +631,7 @@ where
             asset_id: id,
             intensity: environment_map.intensity(),
             flags: environment_map.flags(&query_components),
+            enclosure_flags: enclosures.flags(main_entity.into()),
         })
     }
 
@@ -706,7 +717,7 @@ where
                 bounding_sphere_radius: light_probe.bounding_sphere_radius,
                 texture_index: cubemap_index as i32,
                 intensity: light_probe.intensity,
-                flags: light_probe.flags.bits() as u32,
+                flags: light_probe.flags.bits() as u32 | light_probe.enclosure_flags,
             });
         }
     }
@@ -726,6 +737,7 @@ where
             bounding_sphere_radius: self.bounding_sphere_radius,
             intensity: self.intensity,
             flags: self.flags,
+            enclosure_flags: self.enclosure_flags,
             asset_id: self.asset_id.clone(),
         }
     }

@@ -29,6 +29,7 @@ fn irradiance_volume_light(
     // accumulate all the irradiance from them in a weighted sum.
     var iterator = light_probe_iterator_new(
         world_position,
+        N,
         /*is_irradiance_volume=*/ true,
         clusterable_object_index_ranges,
     );

@@ -1,3 +1,5 @@
+@if(AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
+import package::light_enclosure::enclosed_probe_weight;
 import package::render::clustered_forward;
 import package::render::clustered_forward::ClusterableObjectIndexRanges;
 import package::render::mesh_view_bindings::light_probes;
@@ -53,6 +55,8 @@ struct LightProbeIterator {
     end_offset: u32,
     /// The world-space position of the current fragment.
     world_position: vec3<f32>,
+    /// The world-space normal of the current fragment.
+    N: vec3<f32>,
     /// True if we're searching for an irradiance volume; false if we're
     /// searching for a reflection probe.
     is_irradiance_volume: bool,
@@ -63,6 +67,7 @@ struct LightProbeIterator {
 @if(AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
 fn light_probe_iterator_new(
     world_position: vec3<f32>,
+    N: vec3<f32>,
     is_irradiance_volume: bool,
     clusterable_object_index_ranges: ptr<function, ClusterableObjectIndexRanges>,
 ) -> LightProbeIterator {
@@ -75,6 +80,7 @@ fn light_probe_iterator_new(
             (*clusterable_object_index_ranges).first_irradiance_volume_index_offset,
             (*clusterable_object_index_ranges).first_decal_offset,
             world_position,
+            N,
             true
         );
     }
@@ -83,6 +89,7 @@ fn light_probe_iterator_new(
         (*clusterable_object_index_ranges).first_reflection_probe_index_offset,
         (*clusterable_object_index_ranges).first_irradiance_volume_index_offset,
         world_position,
+        N,
         false
     );
 }
@@ -133,9 +140,14 @@ fn light_probe_iterator_next(iterator: ptr<function, LightProbeIterator>) -> Lig
         // region.
         let axis_weights = saturate((1.0 - 2.0 * abs(probe_space_pos)) / (2.0 * falloff));
         // The actual weight is the minimum of all the per-axis weights.
-        let weight = min(min(axis_weights.x, axis_weights.y), axis_weights.z);
+        var weight = min(min(axis_weights.x, axis_weights.y), axis_weights.z);
         // If the resulting weight is zero, we're outside the light probe
         // entirely. Bail.
+        if (weight == 0.0) {
+            continue;
+        }
+        // The same goes for the shell that keeps the light probe in.
+        weight *= enclosed_probe_weight(light_probe.flags, world_position, (*iterator).N);
         if (weight == 0.0) {
             continue;
         }
@@ -177,6 +189,7 @@ struct LightProbeIterator {
 @if(!AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
 fn light_probe_iterator_new(
     world_position: vec3<f32>,
+    N: vec3<f32>,
     is_irradiance_volume: bool,
     clusterable_object_index_ranges: ptr<function, ClusterableObjectIndexRanges>,
 ) -> LightProbeIterator {

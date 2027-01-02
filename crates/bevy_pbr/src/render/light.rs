@@ -1116,9 +1116,10 @@ pub fn prepare_lights(
         Query<&mut DirectionalLightViewEntities>,
     ),
     sorted_cameras: Res<SortedCameras>,
-    (gpu_preprocessing_support, decals): (
+    (gpu_preprocessing_support, decals, enclosures): (
         Res<GpuPreprocessingSupport>,
         Option<Res<RenderClusteredDecals>>,
+        Res<RenderLightEnclosures>,
     ),
     (existing_shadow_views, mut light_key_cache, mut specialized_shadow_material_pipeline_cache): (
         Query<&ShadowView>,
@@ -1301,7 +1302,7 @@ pub fn prepare_lights(
     global_clusterable_object_meta.gpu_clustered_lights.clear();
 
     for (index, entity) in point_light_entities.iter().enumerate() {
-        let light = point_lights.get(*entity).unwrap().2;
+        let (_, main_entity, light, ..) = point_lights.get(*entity).unwrap();
 
         let mut flags = PointLightFlags::NONE;
 
@@ -1380,7 +1381,7 @@ pub fn prepare_lights(
                     .xyz()
                     .extend(1.0 / (light.range * light.range)),
                 position_radius: light.transform.translation().extend(light.radius),
-                flags: flags.bits(),
+                flags: flags.bits() | enclosures.flags(*main_entity),
                 shadow_depth_bias: light.shadow_depth_bias,
                 shadow_normal_bias: light.shadow_normal_bias,
                 shadow_map_near_z: light.shadow_map_near_z,

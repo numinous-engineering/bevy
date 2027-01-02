@@ -56,10 +56,10 @@ use crate::{
     resources::{AtmosphereBuffer, AtmosphereSampler, AtmosphereTextures, GpuAtmosphere},
     Bluenoise, ExtractedAtmosphere, FogMeta, GlobalClusterableObjectMeta, GpuClusteredLights,
     GpuFog, GpuLights, LightMeta, LightProbesBuffer, LightProbesUniform, MeshPipeline,
-    MeshPipelineKey, RenderViewLightProbes, ScreenSpaceAmbientOcclusionResources,
-    ScreenSpaceReflectionsBuffer, ScreenSpaceReflectionsUniform, ShadowSamplers,
-    ViewClusterBindings, ViewShadowBindings, ViewTransmissionTexture,
-    CLUSTERED_FORWARD_STORAGE_BUFFER_COUNT,
+    MeshPipelineKey, RenderLightEnclosures, RenderViewLightProbes,
+    ScreenSpaceAmbientOcclusionResources, ScreenSpaceReflectionsBuffer,
+    ScreenSpaceReflectionsUniform, ShadowSamplers, ViewClusterBindings, ViewShadowBindings,
+    ViewTransmissionTexture, CLUSTERED_FORWARD_STORAGE_BUFFER_COUNT,
 };
 
 #[cfg(all(feature = "webgl", target_arch = "wasm32", not(feature = "webgpu")))]
@@ -357,6 +357,19 @@ fn layout_entries(
         ),
     );
 
+    if matches!(
+        clustered_forward_buffer_binding_type,
+        BufferBindingType::Storage { .. }
+    ) {
+        entries = entries.extend_with_indices((
+            // Light enclosures
+            (
+                39,
+                storage_buffer_read_only_sized(false, Some(Vec4::min_size())),
+            ),
+        ));
+    }
+
     if layout_key.contains(MeshPipelineViewLayoutKey::DISTANCE_FOG) {
         entries = entries.extend_with_indices((
             // Fog
@@ -638,11 +651,12 @@ pub fn prepare_mesh_view_bind_groups(
     ),
     mesh_pipeline: Res<MeshPipeline>,
     shadow_samplers: Res<ShadowSamplers>,
-    (light_meta, global_clusterable_object_meta, fog_meta, view_uniforms): (
+    (light_meta, global_clusterable_object_meta, fog_meta, view_uniforms, light_enclosures): (
         Res<LightMeta>,
         Res<GlobalClusterableObjectMeta>,
         Res<FogMeta>,
         Res<ViewUniforms>,
+        Res<RenderLightEnclosures>,
     ),
     views: Query<(
         Entity,
@@ -707,6 +721,7 @@ pub fn prepare_mesh_view_bind_groups(
         Some(globals),
         Some(light_probes_binding),
         Some(visibility_ranges_buffer),
+        Some(light_enclosures_binding),
     ) = (
         view_uniforms.uniforms.binding(),
         light_meta.view_gpu_lights.binding(),
@@ -716,7 +731,13 @@ pub fn prepare_mesh_view_bind_groups(
         globals_buffer.buffer.binding(),
         light_probes_buffer.binding(),
         visibility_ranges.buffer().buffer(),
+        light_enclosures.binding(),
     ) {
+        let has_light_enclosures = matches!(
+            render_device
+                .get_supported_read_only_binding_type(CLUSTERED_FORWARD_STORAGE_BUFFER_COUNT),
+            BufferBindingType::Storage { .. }
+        );
         for (
             entity,
             camera,
@@ -792,6 +813,10 @@ pub fn prepare_mesh_view_bind_groups(
                 (12, light_probes_binding.clone()),
                 (14, visibility_ranges_buffer.as_entire_binding()),
             ));
+
+            if has_light_enclosures {
+                entries = entries.extend_with_indices(((39, light_enclosures_binding.clone()),));
+            }
 
             if let Some(view_fog_offset) = view_fog_offset {
                 layout_key |= MeshPipelineViewLayoutKey::DISTANCE_FOG;

@@ -29,6 +29,7 @@ enable wgpu_binding_array;
 @group(0) @binding(8) var<storage> clustered_lights: types::ClusteredLights;
 @group(0) @binding(9) var<storage> clusterable_object_index_lists: types::ClusterableObjectIndexLists;
 @group(0) @binding(10) var<storage> cluster_offsets_and_counts: types::ClusterOffsetsAndCounts;
+@group(0) @binding(39) var<storage> light_enclosures: array<vec4<f32>>;
 }
 @if(!AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3) {
 @group(0) @binding(8) var<uniform> clustered_lights: types::ClusteredLights;

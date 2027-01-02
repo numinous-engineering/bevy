@@ -40,6 +40,7 @@ pub mod deferred;
 pub mod diagnostic;
 mod extended_material;
 mod fog;
+mod light_enclosure;
 mod light_probe;
 mod lightmap;
 mod material;
@@ -65,6 +66,7 @@ pub use cluster::*;
 pub use decal::clustered::ClusteredDecalPlugin;
 pub use extended_material::*;
 pub use fog::*;
+pub use light_enclosure::*;
 pub use light_probe::*;
 pub use lightmap::*;
 pub use material::*;
@@ -223,7 +225,7 @@ impl Plugin for PbrPlugin {
                 ExtractResourcePlugin::<DefaultOpaqueRendererMethod>::default(),
                 SyncComponentPlugin::<ShadowFilteringMethod, Self>::default(),
                 LightmapPlugin,
-                LightProbePlugin,
+                (LightProbePlugin, LightEnclosurePlugin),
                 GpuMeshPreprocessPlugin {
                     use_gpu_instance_buffer_builder: self.use_gpu_instance_buffer_builder,
                 },
