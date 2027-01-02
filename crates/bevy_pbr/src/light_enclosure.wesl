@@ -47,7 +47,8 @@ fn depth_in_enclosure(place: u32, world_position: vec3<f32>, N: vec3<f32>) -> f3
     }
 
     // A pane may sit a little to either side of the edge of the cells. Beside it,
-    // as on the bars of a window, it says what is outside.
+    // as on the bars of a window, it says what is outside. An opening that lies
+    // flat says nothing about the walls.
     if (abs(depth) < 0.25 * header.w) {
         let surface = to_enclosure(place, world_position);
         let end = first_opening + 4u * u32(header.y);
@@ -56,8 +57,10 @@ fn depth_in_enclosure(place: u32, world_position: vec3<f32>, N: vec3<f32>) -> f3
             let u = light_enclosures[opening + 1u];
             let v = light_enclosures[opening + 2u];
             let beyond = abs(vec2(dot(at, u.xyz), dot(at, v.xyz))) - vec2(u.w, v.w);
-            let out = dot(at, cross(u.xyz, v.xyz));
-            if (max(max(beyond.x, beyond.y), abs(out)) < 0.5 * header.w) {
+            let normal = cross(u.xyz, v.xyz);
+            let out = dot(at, normal);
+            if (abs(normal.y) < 0.5
+                    && max(max(beyond.x, beyond.y), abs(out)) < 0.5 * header.w) {
                 return -out;
             }
         }
